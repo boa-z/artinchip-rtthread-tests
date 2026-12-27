@@ -55,8 +55,17 @@ static int tone(int argc, char **argv)
         }
 #endif
     }
+    /* The audio core does not propagate playback errors through close. */
+    int stream = AUDIO_STREAM_REPLAY;
+    int stop = rt_device_control(dev, AUDIO_CTL_STOP, &stream);
     int close = rt_device_close(dev);
-    rt_kprintf("tone %d rc=%d close=%d ticks=%d count=%u PA=%d\n", rate, rc, close, (int)(rt_tick_get() - start), *(volatile unsigned *)0x1861004c, (int)((*(volatile unsigned *)0x18700004 >> 7) & 1));
-    return rc;
+    rt_kprintf("tone %d rc=%d stop=%d close=%d ticks=%d count=%u PA=%d\n",
+               rate, rc, stop, close, (int)(rt_tick_get() - start),
+               HWREG32(0x1861004c), (HWREG32(0x18700004) >> 7) & 1);
+    if (rc)
+    {
+        return rc;
+    }
+    return stop ? stop : close;
 }
 MSH_CMD_EXPORT(tone, play 500 Hz at selected sample rate);
