@@ -58,7 +58,8 @@ static int filter_case(rt_device_t dev, unsigned format)
         if (n == 2)
         {
             tx.ide ^= 1;
-            tx.id = item.ide ? item.id >> 18 : (rt_uint32_t)item.id << 18;
+            /* Match the SFF ID and RTR comparison bits even on EFF. */
+            tx.id = item.ide ? item.id >> 18 : ((rt_uint32_t)item.id << 18) | ((rt_uint32_t)item.rtr << 17);
         }
         if (n == 3 && !item.ide)
         {
@@ -89,6 +90,41 @@ static int filter_case(rt_device_t dev, unsigned format)
     return rt_device_control(dev, RT_CAN_CMD_SET_FILTER, &filter);
 }
 
+static int reopen_case(rt_device_t dev)
+{
+    struct rt_can_filter_item item = { .id = 0x456, .mask = RT_CAN_STD_ID_MASK, .hdr_bank = -1 };
+    struct rt_can_filter_config filter = { .count = 1, .actived = 1, .items = &item };
+    struct rt_can_msg tx = { .id = 0x321, .len = 1, .data = { 0x5a } };
+    struct rt_can_msg rx = { .hdr_index = -1 };
+
+    /* Stop/start retains the bank. Only last close releases it. */
+    if (rt_device_control(dev, RT_CAN_CMD_SET_FILTER, &filter) ||
+        rt_device_control(dev, RT_CAN_CMD_START, RT_NULL) ||
+        rt_device_control(dev, RT_CAN_CMD_START, (void *)RT_TRUE))
+    {
+        return -8;
+    }
+    rt_thread_mdelay(5);
+    if (rt_device_write(dev, 0, &tx, sizeof(tx)) != sizeof(tx) ||
+        rt_device_read(dev, 0, &rx, sizeof(rx)) != 0)
+    {
+        return -9;
+    }
+    if (rt_device_close(dev) || rt_device_open(dev, RT_DEVICE_FLAG_INT_RX | RT_DEVICE_FLAG_INT_TX))
+    {
+        return -10;
+    }
+    /* No START or SET_MODE here: exercise the actual reopen path. */
+    rt_thread_mdelay(5);
+    if (rt_device_write(dev, 0, &tx, sizeof(tx)) != sizeof(tx) ||
+        rt_device_read(dev, 0, &rx, sizeof(rx)) != sizeof(rx) ||
+        rx.id != tx.id || rx.len != 1 || rx.data[0] != tx.data[0])
+    {
+        return -11;
+    }
+    return rt_device_control(dev, RT_CAN_CMD_SET_FILTER, &filter);
+}
+
 static int canfilter(void)
 {
     for (int n = 0; n < 2; n++)
@@ -106,6 +142,14 @@ static int canfilter(void)
             if (!rc)
             {
                 done++;
+            }
+        }
+        if (!rc)
+        {
+            rc = reopen_case(dev);
+            if (!dev->ref_count)
+            {
+                return rc;
             }
         }
         int restore = rt_device_control(dev, RT_CAN_CMD_SET_MODE, (void *)(rt_ubase_t)RT_CAN_MODE_NORMAL);

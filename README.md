@@ -6,17 +6,17 @@ The firmware registers 13 RT-Thread utest cases and retains the R10d FinSH comma
 
 ## Build the diagnostic application
 
-Use Linux, Python 3.9 or newer, SCons, a GNU RISC-V bare-metal toolchain and a local LVGL v9.6.1 source tree with RT-Thread support. The reference build used riscv64-unknown-elf GCC 10.2.0. The BSP provides startup, peripheral drivers and the LVGL port. Use the tested [RT-Thread revision](https://github.com/boa-z/rt-thread/commit/329e2487a95e08e5c0ed82ea91afb05bf0e52c3c).
+Use Linux, Python 3.9 or newer, SCons, a GNU RISC-V bare-metal toolchain and a local LVGL v9.6.1 source tree with RT-Thread support. The reference build used riscv64-unknown-elf GCC 10.2.0. The BSP provides startup, peripheral drivers and the LVGL port. Use the tested [RT-Thread revision](https://github.com/boa-z/rt-thread/commit/f1b5230805420d510d17eaeeab48bb84ccb7d9d1).
 
 ~~~sh
 git clone https://github.com/boa-z/rt-thread.git --branch bsp/artinchip-d21x ../rt-thread
-git -C ../rt-thread checkout --detach 329e2487a95e08e5c0ed82ea91afb05bf0e52c3c
+git -C ../rt-thread checkout --detach f1b5230805420d510d17eaeeab48bb84ccb7d9d1
 git clone --depth 1 --branch v9.6.1 https://github.com/lvgl/lvgl.git ../lvgl
 export RTT_EXEC_PATH=/path/to/riscv64-unknown-elf/bin
 python3 tools/build.py --rtt ../rt-thread --lvgl ../lvgl -j 8
 ~~~
 
-The build copies sources to a fresh directory, uses the checked-in diagnostic configuration and generates rtconfig.h with SCons. Use --out to choose a new directory for each build. The default profile produces **build/readonly/rtthread.bin** and disables NAND programming and erase. Use this binary as seg0.bin with the D213 bootloader and image packaging procedure in the [BSP README](https://github.com/boa-z/rt-thread/blob/329e2487a95e08e5c0ed82ea91afb05bf0e52c3c/bsp/artinchip/d213ecv-demo-v4-0/README.md#building-an-aiburn-image). Bootloader files, LVGL sources and the vendor SDK are supplied separately.
+The build copies sources to a fresh directory, uses the checked-in diagnostic configuration and generates rtconfig.h with SCons. Use --out to choose a new directory for each build. The default profile produces **build/readonly/rtthread.bin** and disables NAND programming and erase. Use this binary as seg0.bin with the D213 bootloader and image packaging procedure in the [BSP README](https://github.com/boa-z/rt-thread/blob/f1b5230805420d510d17eaeeab48bb84ccb7d9d1/bsp/artinchip/d213ecv-demo-v4-0/README.md#building-an-aiburn-image). Bootloader files, LVGL sources and the vendor SDK are supplied separately.
 
 ## Run over UART0
 
@@ -55,7 +55,7 @@ python3 -m unittest discover -s tests
 
 ## Manual tests
 
-- Run canfilter with J15 installed. Expect 4/4 on each controller for standard and extended data and remote frames. The test also rejects an invalid bank, list mode and a duplicate attachment.
+- Run canfilter with J15 installed. Expect 4/4 with rc=0, restore=0 and close=0 on each controller for standard and extended data and remote frames. The test also rejects an invalid bank, list mode and a duplicate attachment. It checks that stop/start retains the bank and that closing and reopening restores reception without an explicit start command.
 - Disconnect SPI1 peripherals. Run spicheck to check transfer lengths and guard bytes. For data comparison, bridge PB.9 (MISO) to PB.10 (MOSI) with power off and run spicheck loop. Both commands intentionally request an invalid 16-bit configuration first, so expect one spi10 configuration error followed by 32/32 for modes 0–3. Use the NAND cycle below for TX DMA payload verification on SPI0.
 - Connect CANH to CANH and CANL to CANL between CAN0 and CAN1 for cantest bus stress. Expect 800 frames.
 - Run edgecheck and briefly ground PB.6 before releasing it. Use tone 48000 100 and tone 16000 100 to check the speaker.
