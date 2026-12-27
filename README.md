@@ -2,21 +2,21 @@
 
 Board diagnostics and serial regression tests for native ArtInChip RT-Thread BSPs. The first target is **D213ECV-DEMO-V4-0** with the D213ECV C906, GT911 panel and W25N01GV SPI NAND.
 
-The firmware registers 12 RT-Thread utest cases and retains the R10d FinSH commands for interactive use. The host runner saves a serial transcript and a JSON report per run. It runs individual cases by name. Flashing, reboot and destructive media operations are manual steps.
+The firmware registers 13 RT-Thread utest cases and retains the R10d FinSH commands for interactive use. The host runner saves a serial transcript and a JSON report per run. It runs individual cases by name. Flashing, reboot and destructive media operations are manual steps.
 
 ## Build the diagnostic application
 
-Use Linux, Python 3.9 or newer, SCons, a GNU RISC-V bare-metal toolchain and a local LVGL v9.6.1 source tree with RT-Thread support. The reference build used riscv64-unknown-elf GCC 10.2.0. The BSP provides startup, peripheral drivers and the LVGL port. Use the tested [RT-Thread revision](https://github.com/boa-z/rt-thread/commit/6ddd4b4d8ef46374dfd4cc88b11f12c62fdc1b0c).
+Use Linux, Python 3.9 or newer, SCons, a GNU RISC-V bare-metal toolchain and a local LVGL v9.6.1 source tree with RT-Thread support. The reference build used riscv64-unknown-elf GCC 10.2.0. The BSP provides startup, peripheral drivers and the LVGL port. Use the tested [RT-Thread revision](https://github.com/boa-z/rt-thread/commit/329e2487a95e08e5c0ed82ea91afb05bf0e52c3c).
 
 ~~~sh
 git clone https://github.com/boa-z/rt-thread.git --branch bsp/artinchip-d21x ../rt-thread
-git -C ../rt-thread checkout --detach 6ddd4b4d8ef46374dfd4cc88b11f12c62fdc1b0c
+git -C ../rt-thread checkout --detach 329e2487a95e08e5c0ed82ea91afb05bf0e52c3c
 git clone --depth 1 --branch v9.6.1 https://github.com/lvgl/lvgl.git ../lvgl
 export RTT_EXEC_PATH=/path/to/riscv64-unknown-elf/bin
 python3 tools/build.py --rtt ../rt-thread --lvgl ../lvgl -j 8
 ~~~
 
-The build copies sources to a fresh directory, uses the checked-in diagnostic configuration and generates rtconfig.h with SCons. Use --out to choose a new directory for each build. The default profile produces **build/readonly/rtthread.bin** and disables NAND programming and erase. Use this binary as seg0.bin with the D213 bootloader and image packaging procedure in the [BSP README](https://github.com/boa-z/rt-thread/blob/6ddd4b4d8ef46374dfd4cc88b11f12c62fdc1b0c/bsp/artinchip/d213ecv-demo-v4-0/README.md#building-an-aiburn-image). Bootloader files, LVGL sources and the vendor SDK are supplied separately.
+The build copies sources to a fresh directory, uses the checked-in diagnostic configuration and generates rtconfig.h with SCons. Use --out to choose a new directory for each build. The default profile produces **build/readonly/rtthread.bin** and disables NAND programming and erase. Use this binary as seg0.bin with the D213 bootloader and image packaging procedure in the [BSP README](https://github.com/boa-z/rt-thread/blob/329e2487a95e08e5c0ed82ea91afb05bf0e52c3c/bsp/artinchip/d213ecv-demo-v4-0/README.md#building-an-aiburn-image). Bootloader files, LVGL sources and the vendor SDK are supplied separately.
 
 ## Run over UART0
 
@@ -33,13 +33,13 @@ The first command to the target is utest_list. The script then runs the register
 
 | Area | Case suffix after bsp.d213. | Preconditions |
 | --- | --- | --- |
-| GPIO and CAN | gpio, can.loopback | PB.6/7 open, J15 installed |
+| GPIO and CAN | gpio, can.loopback, can.filter | PB.6/7 open, J15 installed |
 | CPU and timing | fpu.context, wdt, rtc | Hardware RTC, unused watchdog |
 | Display and inputs | ge, pwm, i2c3, keyadc | LVDS panel, PWM3_B, GT911 at 0x5d, GPAI6 |
 | NAND | spinand.ro | FIT at 0x180000, W25N01GV |
 | TF | sdcard, sdcard.limits | Insert card before boot and pass --with-sd |
 
-Without --with-sd the runner records two explicit skips. With --with-sd a missing sd0 fails the tests. The legacy r10check command always requires a card. Manual utest examples follow.
+A successful run reports 11 passes and two skips without --with-sd or 13 passes with the card. With --with-sd a missing sd0 fails the tests. The legacy r10check command covers 12 cases and requires a card. Run canfilter separately. Manual utest examples follow.
 
 ~~~text
 utest_list
@@ -55,6 +55,8 @@ python3 -m unittest discover -s tests
 
 ## Manual tests
 
+- Run canfilter with J15 installed. Expect 4/4 on each controller for standard and extended data and remote frames. The test also rejects an invalid bank, list mode and a duplicate attachment.
+- Disconnect SPI1 peripherals. Run spicheck to check transfer lengths and guard bytes. For data comparison, bridge PB.9 (MISO) to PB.10 (MOSI) with power off and run spicheck loop. Both commands intentionally request an invalid 16-bit configuration first, so expect one spi10 configuration error followed by 32/32 for modes 0–3. Use the NAND cycle below for TX DMA payload verification on SPI0.
 - Connect CANH to CANH and CANL to CANL between CAN0 and CAN1 for cantest bus stress. Expect 800 frames.
 - Run edgecheck and briefly ground PB.6 before releasing it. Use tone 48000 100 and tone 16000 100 to check the speaker.
 - Mount a writable FAT volume with mount sd0 / elm. The sdfile test creates /rttd213.tmp exclusively, writes and verifies 1 MiB and removes the file. Run umount / before removing the card.

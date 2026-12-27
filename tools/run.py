@@ -18,7 +18,7 @@ FINISHED = re.compile(r'\[=+\]\s*\[\s*utest\s*\]\s*finished')
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 SD = {'bsp.d213.sdcard', 'bsp.d213.sdcard.limits'}
 CASES = ['bsp.d213.' + suffix for suffix in (
-    'gpio', 'can.loopback', 'fpu.context', 'ge', 'wdt', 'rtc', 'keyadc',
+    'gpio', 'can.loopback', 'can.filter', 'fpu.context', 'ge', 'wdt', 'rtc', 'keyadc',
     'i2c3', 'pwm', 'spinand.ro', 'sdcard', 'sdcard.limits')]
 
 

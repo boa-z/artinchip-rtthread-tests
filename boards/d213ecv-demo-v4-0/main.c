@@ -18,7 +18,7 @@ static void boardstat(void)
 MSH_CMD_EXPORT(boardstat, D213 clock and display state);
 int main(void)
 {
-    rt_kprintf("D213ECV-DEMO-V4-0 board native tests LVGL 9.6.1 diagnostic\n");
+    rt_kprintf("D213ECV-DEMO-V4-0 board R11 native tests LVGL 9.6.1 diagnostic\n");
     boardstat();
     return getest();
 }

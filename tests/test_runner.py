@@ -38,8 +38,8 @@ class RunnerTests(unittest.TestCase):
         results = run(port, io.BytesIO(), CASES, False, 1)
         self.assertEqual(set(results), set(CASES))
         self.assertEqual({case for case in results if results[case] == 'SKIP'}, SD)
-        self.assertEqual(list(results.values()).count('PASS'), 10)
-        self.assertEqual(len(port.commands), 11)
+        self.assertEqual(list(results.values()).count('PASS'), len(CASES) - len(SD))
+        self.assertEqual(len(port.commands), 1 + len(CASES) - len(SD))
 
     def test_required_card(self):
         port = SerialStub(PASS.replace('PASSED', 'FAILED'))

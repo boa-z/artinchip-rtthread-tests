@@ -20,7 +20,7 @@ int cantest(int argc, char **argv)
     int rounds = argc > 2 && !rt_strcmp(argv[2], "stress") ? 100 : 1;
     for (int n = 0; n < 2; n++)
     {
-        if (!dev[n] || rt_device_open(dev[n], RT_DEVICE_FLAG_INT_RX | RT_DEVICE_FLAG_INT_TX))
+        if (!dev[n] || dev[n]->ref_count || rt_device_open(dev[n], RT_DEVICE_FLAG_INT_RX | RT_DEVICE_FLAG_INT_TX))
         {
             break;
         }
@@ -72,7 +72,9 @@ int cantest(int argc, char **argv)
 out:
     while (opened)
     {
-        rt_device_close(dev[--opened]);
+        rt_device_t current = dev[--opened];
+        rt_device_control(current, RT_CAN_CMD_SET_MODE, (void *)(rt_ubase_t)RT_CAN_MODE_NORMAL);
+        rt_device_close(current);
     }
     rt_kprintf("CAN %s %d/%d\n", bus ? "bus" : "self", total, 8 * rounds);
     return total == 8 * rounds ? 0 : -1;

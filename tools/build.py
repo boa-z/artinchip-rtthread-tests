@@ -55,7 +55,7 @@ def main():
     config = (tests / 'diagnostic.config').read_text()
     if args.nand_write:
         config = config.replace('CONFIG_BSP_W25N01GV_FIRST_BLOCK=0',
-                                'CONFIG_BSP_W25N01GV_FIRST_BLOCK=924\nCONFIG_BSP_W25N01GV_LAST_BLOCK=955')
+                                'CONFIG_BSP_W25N01GV_FIRST_BLOCK=924\nCONFIG_BSP_W25N01GV_LAST_BLOCK=955\nCONFIG_BSP_W25N01GV_WRITE=y')
     (out / '.config').write_text(config)
     env = dict(os.environ, RTT_ROOT=str(rtt))
     for option in ['--useconfig=.config', f'-j{args.j}']:
