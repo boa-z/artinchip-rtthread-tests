@@ -1,0 +1,85 @@
+# ArtInChip RT-Thread Tests
+
+Board diagnostics and serial regression tests for native ArtInChip RT-Thread BSPs. The first target is **D213ECV-DEMO-V4-0** with the D213ECV C906, GT911 panel and W25N01GV SPI NAND.
+
+The firmware registers 12 RT-Thread utest cases and retains the R10d FinSH commands for interactive use. The host runner saves a serial transcript and a JSON report per run. It runs individual cases by name. Flashing, reboot and destructive media operations are manual steps.
+
+## Build the diagnostic application
+
+Use Linux, Python 3.9 or newer, SCons, a GNU RISC-V bare-metal toolchain and a local LVGL v9.6.1 source tree with RT-Thread support. The reference build used riscv64-unknown-elf GCC 10.2.0. The BSP provides startup, peripheral drivers and the LVGL port. Use the tested [RT-Thread revision](https://github.com/boa-z/rt-thread/commit/6ddd4b4d8ef46374dfd4cc88b11f12c62fdc1b0c).
+
+~~~sh
+git clone https://github.com/boa-z/rt-thread.git --branch bsp/artinchip-d21x ../rt-thread
+git -C ../rt-thread checkout --detach 6ddd4b4d8ef46374dfd4cc88b11f12c62fdc1b0c
+git clone --depth 1 --branch v9.6.1 https://github.com/lvgl/lvgl.git ../lvgl
+export RTT_EXEC_PATH=/path/to/riscv64-unknown-elf/bin
+python3 tools/build.py --rtt ../rt-thread --lvgl ../lvgl -j 8
+~~~
+
+The build copies sources to a fresh directory, uses the checked-in diagnostic configuration and generates rtconfig.h with SCons. Use --out to choose a new directory for each build. The default profile produces **build/readonly/rtthread.bin** and disables NAND programming and erase. Use this binary as seg0.bin with the D213 bootloader and image packaging procedure in the [BSP README](https://github.com/boa-z/rt-thread/blob/6ddd4b4d8ef46374dfd4cc88b11f12c62fdc1b0c/bsp/artinchip/d213ecv-demo-v4-0/README.md#building-an-aiburn-image). Bootloader files, LVGL sources and the vendor SDK are supplied separately.
+
+## Run over UART0
+
+Fit J15 with power off, leave PB.6 and PB.7 open, connect the display and GT911, and boot the test firmware. Wait for LVGL initialization and the FinSH prompt. Close other serial terminals before running the host tool. Use a dedicated board with the watchdog idle. The tests temporarily change CAN mode and backlight duty, install GPIO handlers, exercise the watchdog and schedule an RTC alarm.
+
+~~~sh
+python3 -m pip install pyserial==3.5
+python3 tools/run.py --port /dev/ttyUSB0 --image build/readonly/rtthread.bin
+python3 tools/run.py --port /dev/ttyUSB0 --with-sd
+python3 tools/run.py --port /dev/ttyUSB0 --case bsp.d213.wdt
+~~~
+
+The first command to the target is utest_list. The script then runs the registered cases one at a time. It records PASS, FAIL, SKIP, ERROR, TIMEOUT or RESET in runs/<UTC timestamp>/report.json and saves the raw stream in uart.log. The optional image digest identifies the file supplied by the operator. A timeout or reset stops the run. A missing case, an unexpected skip, any failed case or a run with zero passes returns a nonzero exit code.
+
+| Area | Case suffix after bsp.d213. | Preconditions |
+| --- | --- | --- |
+| GPIO and CAN | gpio, can.loopback | PB.6/7 open, J15 installed |
+| CPU and timing | fpu.context, wdt, rtc | Hardware RTC, unused watchdog |
+| Display and inputs | ge, pwm, i2c3, keyadc | LVDS panel, PWM3_B, GT911 at 0x5d, GPAI6 |
+| NAND | spinand.ro | FIT at 0x180000, W25N01GV |
+| TF | sdcard, sdcard.limits | Insert card before boot and pass --with-sd |
+
+Without --with-sd the runner records two explicit skips. With --with-sd a missing sd0 fails the tests. The legacy r10check command always requires a card. Manual utest examples follow.
+
+~~~text
+utest_list
+utest_run -thread bsp.d213.fpu.context
+utest_run -thread bsp.d213.spinand.ro
+~~~
+
+Run the host parser tests with Python's standard library.
+
+~~~sh
+python3 -m unittest discover -s tests
+~~~
+
+## Manual tests
+
+- Connect CANH to CANH and CANL to CANL between CAN0 and CAN1 for cantest bus stress. Expect 800 frames.
+- Run edgecheck and briefly ground PB.6 before releasing it. Use tone 48000 100 and tone 16000 100 to check the speaker.
+- Mount a writable FAT volume with mount sd0 / elm. The sdfile test creates /rttd213.tmp exclusively, writes and verifies 1 MiB and removes the file. Run umount / before removing the card.
+- With the root mount point free, attach a high-speed USB drive with an MBR FAT32 partition. Inspect lsusb -v, list device and ls /. Use usbcheck only while /dev/sda is unmounted.
+
+### Destructive NAND tests
+
+**The write-enabled profile can erase existing data.** Reserve physical blocks 924 through 955 inclusive in your board's NAND layout before using this profile. This is a 4 MiB region beginning at 0x07380000. Check the actual image layout and any previous use of the medium. Enabling this profile does not create a flash partition.
+
+~~~sh
+python3 tools/build.py --rtt ../rt-thread --lvgl ../lvgl --nand-write -j 8
+~~~
+
+Package build/nand/rtthread.bin and boot it. The following example erases block 924, programs all 64 pages, verifies data and user OOB bytes, and compares the two adjacent blocks. Run verify again after a physical power cycle before cleaning the test data.
+
+~~~text
+nandrw cycle 924
+reboot
+nandrw verify 924
+~~~
+
+After the power-cycle check, nandrw clean 924 verifies the pattern before erasing. The explicit nandrw erase 924 operation also accepts nonblank blocks. The serial regression suite never calls these commands.
+
+## Test history and provenance
+
+[Historical R10d results](results/r10d.csv) map board observations to the earlier D213 test suite. They describe the R10d image built from the pre-squash BSP and external diagnostics. The new utest firmware has separate build and run records. Keep generated firmware, UART logs and local environment data outside version control.
+
+The board checks were adapted from the D213 R10d diagnostics. The test naming and serial protocol follow the [earlier ArtInChip utest tools](https://github.com/boa-z/rt-thread/tree/858c06bb34/bsp/artinchip/tools). The firmware uses the RT-Thread device APIs. This repository is licensed under Apache-2.0.

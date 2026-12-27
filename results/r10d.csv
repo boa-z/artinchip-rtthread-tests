@@ -1,0 +1,19 @@
+实板镜像,源码提交,测试命令,前置条件,R10d 实板,验证范围,旧分支参考用例 @858c06bb34,旧文件
+R10d,1799900428,irqcheck,PB.6 和 PB.7 悬空,PASS,回调替换 first=1 stale=0,bsp.d213.gpio,tc_gpio.c
+R10d,1799900428,cantest high,J15 短接,PASS,CAN0/1 共 8/8 帧,bsp.d213.can0.loopback,tc_can_loopback.c
+R10d,1799900428,fpcheck,RV64D 抢占线程,PASS,浮点寄存器和 fcsr,bsp.d213.fpu.context,tc_fpu.c
+R10d,1799900428,getest,GE,PASS,填充、复制、跨度及边界,,
+R10d,1799900428,wdtcheck,独占空闲 WDT,PASS,三次 fed=5，查询耗时 134–155 us,,
+R10d,1799900428,rtccheck,硬件 RTC 和闹钟服务,PASS,单次回调与目标秒一致,bsp.d213.rtc,tc_rtc.c
+R10d,1799900428,keyadc,GPAI6,PASS,8 次空闲采样均为 4095,bsp.d213.keyadc,tc_keyadc.c
+R10d,1799900428,i2ccheck,GT911 接入 I2C3,PASS,NACK 后组合读取 32/32,bsp.d213.i2c3,tc_i2c.c
+R10d,1799900428,pwmcheck,PWM3_B 背光,PASS,边界检查和原值恢复,bsp.d213.pwm,tc_pwm.c
+R10d,1799900428,nandcheck,W25N01GV 和 FIT,PASS,FIFO/DMA 96/96,bsp.d213.spinand.ro,tc_spinand_ro.c
+R10d,1799900428,sdcheck,启动前插入 TF 卡,SKIP,本轮未插卡，R10b 通过 8/8,bsp.d213.sdcard,tc_sdcard.c
+R10d,1799900428,sdlimits,启动前插入 TF 卡,SKIP,本轮未插卡，R10b 通过 64/64,bsp.d213.sdcard,tc_sdcard.c
+R10d,1799900428,nandrw cycle 924,破坏性，物理块 924,PASS,擦写 64/64，相邻 128 页一致，同次启动复读通过,bsp.d213.spinand.rw,tc_nand_write.c
+R10d,1799900428,nandrw verify 924,复位和断电后分别读回,PENDING,保留非易失测试模式直到两轮读回完成,bsp.d213.spinand.rw,tc_nand_write.c
+R10d,1799900428,cantest bus stress,CAN0 与 CAN1 互连,PENDING,QEMU 800/800，实板短测 8/8,,
+R10d,1799900428,ifconfig + ping,网线，网关及 DHCP 服务,SKIP,早期镜像实板 DHCP 成功，拔插重连待测,bsp.d213.eth,tc_eth.c
+R10d,1799900428,ls / + 文件回读,高速 MSC，MBR FAT32，根目录空闲,SKIP,R10b 实板自动挂载成功，文件持久性待测,bsp.d213.usb,tc_usb.c
+R10d,1799900428,sdfile,sd0 挂载到 /，可写 FAT,SKIP,QEMU 1 MiB 文件回读通过,bsp.d213.sdcard,tc_sdcard.c

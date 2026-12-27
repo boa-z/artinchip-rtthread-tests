@@ -1,0 +1,11 @@
+/build/
+/runs/
+.venv/
+__pycache__/
+*.pyc
+*.log
+*.bin
+*.img
+*.raw
+*.elf
+*.map
