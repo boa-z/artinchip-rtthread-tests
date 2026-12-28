@@ -82,6 +82,8 @@ After the power-cycle check, nandrw clean 924 verifies the pattern before erasin
 
 ## Test history and provenance
 
+The [D133CCS board results](results/d133ccs-4b80dc0f91.csv) cover the D133CBS-QFN88-V1-2 with 16 MiB SiP PSRAM and SPI NAND. The manual FinSH diagnostic image used [BSP 4b80dc0f91](https://github.com/boa-z/rt-thread/commit/4b80dc0f911a8bacbe5f361de0fad42bab8bb5ac) and reported a build time of Dec 28 2026 03:24:44. The archived diagnostic image has SHA-256 4a729e067a1ba5d98efc09fa7bdc7416688b9352ca92f942ccbb52fbfa685c72. The memory check sampled one 32-bit word per 64 bytes across a 15 MiB allocation. Two equal-priority workers checked ft0 and fcsr across preemption.
+
 [Historical R10d results](results/r10d.csv) map board observations to the earlier D213 test suite. They describe the R10d image built from the pre-squash BSP and external diagnostics. The new utest firmware has separate build and run records. Keep generated firmware, UART logs and local environment data outside version control.
 
 The board checks were adapted from the D213 R10d diagnostics. The test naming and serial protocol follow the [earlier ArtInChip utest tools](https://github.com/boa-z/rt-thread/tree/858c06bb34/bsp/artinchip/tools). The firmware uses the RT-Thread device APIs. This repository is licensed under Apache-2.0.
