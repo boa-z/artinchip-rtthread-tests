@@ -87,3 +87,20 @@ The [D133CCS board results](results/d133ccs-4b80dc0f91.csv) cover the D133CBS-QF
 [Historical R10d results](results/r10d.csv) map board observations to the earlier D213 test suite. They describe the R10d image built from the pre-squash BSP and external diagnostics. The new utest firmware has separate build and run records. Keep generated firmware, UART logs and local environment data outside version control.
 
 The board checks were adapted from the D213 R10d diagnostics. The test naming and serial protocol follow the [earlier ArtInChip utest tools](https://github.com/boa-z/rt-thread/tree/858c06bb34/bsp/artinchip/tools). The firmware uses the RT-Thread device APIs. This repository is licensed under Apache-2.0.
+
+## E907 CLIC diagnostics
+
+Use the D133CCS NAND BSP at `989eb450b7` or the D126FCR NOR BSP at `7f6ac4d05e` with the New Common CLIC patches based on `33f2e03a52`. Set `RTT_EXEC_PATH` to the bare-metal GNU RISC-V toolchain directory. The builder copies the selected board into an empty output directory and adapts its interrupt handoff there. The board and kernel paths can point to different worktrees.
+
+~~~sh
+python3 tools/build_clic.py --kernel /path/to/rt-thread-clic --bsp /path/to/rt-thread --profile direct
+python3 tools/build_clic.py --kernel /path/to/rt-thread-clic --bsp /path/to/rt-thread --profile shv
+python3 tools/build_clic.py --kernel /path/to/rt-thread-clic --bsp /path/to/rt-thread --profile chain
+python3 tools/build_clic.py --kernel /path/to/rt-thread-clic --bsp /path/to/rt-thread --profile chain --count-traps --out build/count-chain
+~~~
+
+The default target is D133CBS-QFN88-V1-2. For D126FCR add `--board d126fxr-demo-v1-1`. Each output contains `rtthread.bin` for the board-specific tinySPL FIT. The `direct` profile uses the optimized software entry. The `shv` profile uses a common address table with hardware edge acknowledgement. The `chain` profile permits up to eight dispatches per trap. Use `missing` to check fallback when the BSP requests SHV without a table. For `baseline` use a kernel tree containing only the CLIC nesting fix and the T-Head handoff header, with the original IRQ stack lookups.
+
+Reserve CLIC sources 80 and 81 for these diagnostics. Keep UART4/5 on D133 or UART2/3 on D126 idle. The firmware owns their software handlers until reboot. Run `clicbench` and `fpall` from the UART0 shell. Expect two low-level deliveries, one higher-level preemption, depth 2, resumed=1, awake=1, MIL=0, advancing ticks, 5098 low IRQs, guard=55aa1234 and zero register errors in both 128-round tests. The preemption window checks t4–t6, a6–a7, all FP registers and fcsr. The voluntary yield checks fs0–fs11 and fcsr.
+
+Record the first run after reset and at least five warm runs per profile with identical clocks, cache settings and console traffic. Each run samples 1000 software-pended edges. The first window includes the pending store and C dispatch. The return window includes the ISR epilogue and the caller's observation loop. The reported maximum is the slowest observation in the sample. The 4096-event burst re-pends the same source from its ISR. Compare throughput using the 4 MHz timer. Use `--count-traps` separately to verify the dispatch bound because the wrapper changes the timing. QEMU instruction counts are only a proxy for software work. Use silicon for cycle and latency comparisons.
