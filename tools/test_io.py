@@ -13,7 +13,7 @@ import time
 from test_gpio import BOARDS, copy_board
 
 
-def run_board(rtt, board, qemu, machine, out, can, alternate=False):
+def run_board(rtt, board, qemu, machine, out, can, alternate=False, adc_v2=False):
     copy_board(rtt, board, out)
     shutil.copyfile(Path(__file__).resolve().parents[1] / 'tests/io_native.c', out / 'applications/main.c')
     kconfig = out / 'Kconfig'
@@ -28,6 +28,8 @@ def run_board(rtt, board, qemu, machine, out, can, alternate=False):
         buses.append('I2C1')
         buses.extend(f'UART{i}' for i in range(3, 8))
     keys = ['BSP_USING_' + name for name in buses]
+    if adc_v2:
+        keys.append('RT_USING_ADC_V2')
     if not alternate:
         keys.extend(['BSP_SPI_RX_DMA', 'BSP_SPI_TX_DMA'])
     lines = config.read_text().splitlines()
@@ -80,5 +82,8 @@ if __name__ == '__main__':
         for board, (binary, machine) in BOARDS.items():
             qemu = args.qemu_dir.resolve() / binary
             run_board(args.rtt.resolve(), board, qemu, machine, Path(tmp) / board, args.can)
+            if not args.can:
+                run_board(args.rtt.resolve(), board, qemu, machine, Path(tmp) / (board + '-v2'),
+                          False, adc_v2=True)
             if board.startswith('d133'):
                 run_board(args.rtt.resolve(), board, qemu, machine, Path(tmp) / 'alternate', args.can, True)

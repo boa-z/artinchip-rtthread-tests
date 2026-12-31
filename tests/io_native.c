@@ -66,6 +66,35 @@ int main(void)
     CHECK(!rt_memcmp(id, "911", 3));
     rt_kprintf("GT911 after NACK PASS\n");
 
+#ifdef RT_USING_ADC_V2
+    rt_adc_device_t adc = (rt_adc_device_t)rt_device_find("adc0");
+    rt_adc_device_t tsen = (rt_adc_device_t)rt_device_find("tsen");
+    rt_uint32_t samples[2];
+    struct rt_adc_sequence_cfg cfg = { .buffer = samples, .buffer_length = 2, .timeout_ms = 50 };
+    rt_size_t count;
+    rt_uint8_t bits;
+
+    CHECK(adc && tsen);
+    CHECK(!rt_device_open(&adc->parent, RT_DEVICE_OFLAG_RDONLY));
+    CHECK(!rt_device_open(&tsen->parent, RT_DEVICE_OFLAG_RDONLY));
+    CHECK(!rt_device_control(&adc->parent, RT_ADC_CMD_GET_RESOLUTION, &bits) && bits == 12);
+    CHECK(rt_adc_read_sequence(adc, 1, &cfg, &count) == -RT_EINVAL && !count);
+    CHECK(rt_adc_read_sequence(tsen, 5, &cfg, &count) == -RT_EINVAL && !count);
+    cfg.buffer_length = 1;
+    CHECK(rt_adc_read_sequence(tsen, 3, &cfg, &count) == -RT_EINVAL && !count);
+    for (int i = 0; i < 16; i++)
+    {
+        CHECK(!rt_adc_read_sequence(adc, RT_ADC_CHANNEL_MASK(BSP_GPAI_CHANNEL), &cfg, &count));
+        CHECK(count == 1 && samples[0] == 2048);
+    }
+    cfg.buffer_length = 2;
+    CHECK(!rt_adc_read_sequence(tsen, 3, &cfg, &count));
+    CHECK(count == 2 && samples[0] == 1930 && samples[1] == 1932);
+    CHECK(!rt_adc_read_sequence(tsen, 2, &cfg, &count));
+    CHECK(count == 1 && samples[0] == 1932);
+    CHECK(!rt_device_close(&tsen->parent) && !rt_device_close(&adc->parent));
+    rt_kprintf("ADC v2 GPAI TSEN PASS\n");
+#else
 #ifdef BSP_USING_I2C1
     CHECK(rt_i2c_bus_device_find("i2c1") && !rt_device_find("adc0"));
     for (int i = 3; i <= 7; i++)
@@ -96,6 +125,7 @@ int main(void)
     CHECK(!rt_adc_disable(tsen, 0) && rt_adc_read(tsen, 1) == 1932);
     CHECK(!rt_adc_disable(tsen, 1));
     rt_kprintf("TSEN PASS\n");
+#endif
     CHECK(pwm && !rt_pwm_set(pwm, BSP_PWM_CHANNEL, 50000, 12000));
     CHECK(!rt_pwm_enable(pwm, BSP_PWM_CHANNEL));
     CHECK(rt_pwm_set(pwm, BSP_PWM_CHANNEL, 100, 101) != RT_EOK);
