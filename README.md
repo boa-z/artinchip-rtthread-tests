@@ -87,6 +87,21 @@ crossing two full RX ring rotations. The same D133 ELF runs on Demo88
 NAND without a PHY (boot must continue) and on D133CBV NOR with RTL8201F.
 D213 uses its standard machine. This does not verify real PHY wiring.
 
+## High-speed USB host and mass storage
+
+Run `python3 tools/test_usbh.py --rtt ../rt-thread-aic-native --qemu-dir ../qemu/build`.
+This attaches a disposable FAT16 disk to D133 USB0 and D213 USB1.
+Both must mount the volume and read the 1024-byte AIC.BIN pattern.
+Set `AIC_USB_TRACE=1` for QEMU mass-storage traces. The initial SCSI
+TEST UNIT READY can return CHECK CONDITION. CherryUSB reports a generic
+CSW error and retries after REQUEST SENSE. A successful mount and byte
+comparison are required even if enumeration succeeds.
+
+The D133 test copy links newlib-nano (requires nano.specs). With GCC 16
+full newlib, memcmp uses an unaligned word load on a FAT header. The E907
+model at 5e32fea553 does not implement MXSTATUS.MM. Recheck the normal
+library on physical hardware. Never connect a host-mode USB0 port to a PC.
+
 ## Board-tested release images
 
 The board operator reported normal operation of both RT-Thread images from
