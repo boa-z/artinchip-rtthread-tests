@@ -78,6 +78,15 @@ ninja -C ../qemu-can/build qemu-system-riscv32 qemu-system-riscv64
 python3 tools/test_io.py --rtt ../rt-thread-aic-native --qemu-dir ../qemu-can/build --can
 ~~~
 
+## RMII and lwIP
+
+Run `python3 tools/test_gmac.py --rtt ../rt-thread-aic-native --qemu-dir ../qemu/build`
+on a POSIX host. Each simulated NIC connects only to a local socket pair.
+The test expects twenty distinct ARP replies with the configured MAC,
+crossing two full RX ring rotations. The same D133 ELF runs on Demo88
+NAND without a PHY (boot must continue) and on D133CBV NOR with RTL8201F.
+D213 uses its standard machine. This does not verify real PHY wiring.
+
 ## Board-tested release images
 
 The board operator reported normal operation of both RT-Thread images from
