@@ -120,6 +120,17 @@ The native workflow pins both source revisions. It runs on pushes touching
 the test suites or workflow and on manual dispatch, with separate stock
 and CAN fixture binaries. All jobs are read-only and use disposable media.
 
+## Standalone distribution checks
+
+Run `python3 tools/test_dist.py --rtt ../rt-thread-aic-native` in the same
+toolchain environment. It exports both boards with `scons --dist`, removes
+the external RTT_ROOT from the build environment and compiles the exported
+projects. The default, minimal, legacy device API with ADC v2, combined
+peripheral and conflicting pin profiles each start from the original
+configuration. A requested feature silently disabled by Kconfig fails the
+test unless the profile explicitly expects that exclusion. These ten builds
+check configuration and linking only.
+
 ## Board-tested release images
 
 The board operator reported normal operation of both RT-Thread images from

@@ -85,3 +85,6 @@ jobs:
       - name: Run CAN loopback on the read-to-clear fixture
         if: ${{ !cancelled() && steps.stock.outcome != 'skipped' }}
         run: python3 tools/test_io.py --rtt rt-thread --qemu-dir emulators/can --can
+      - name: Rebuild standalone distributions and verify pin conflicts
+        if: ${{ !cancelled() && steps.stock.outcome != 'skipped' }}
+        run: python3 tools/test_dist.py --rtt rt-thread
