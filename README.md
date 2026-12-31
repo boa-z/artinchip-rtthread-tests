@@ -22,6 +22,26 @@ replacement on PB.6 and PB.7. Each board must print `GPIO PASS`. The Demo88
 model has 8 MiB of PSRAM, so the runner limits the test copy to 8 MiB.
 The D133CCS firmware uses 16 MiB. Run this diagnostic only in QEMU.
 
+## Native UART, RTC and watchdog regression
+
+Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/7b2b0f82292707e193e312b1653830e243d7788e)
+and the same QEMU binaries as the GPIO test. Install SCons and kconfiglib.
+Run on a POSIX host with socket pairs and file descriptor passing.
+
+~~~sh
+python3 tools/test_peripherals.py --rtt ../rt-thread-aic-native --qemu-dir ../qemu/build
+~~~
+
+The runner enables UART1, UART2 and RTC alarms in temporary BSP copies.
+Two socket pairs verify separate transmit paths and interrupt-driven replies.
+D133 also checks PD2–PD5 function selection. D213 UART2 is tested at the
+controller level only. The RTC test sets a fixed time and expects one alarm.
+The watchdog test checks invalid timeouts, time left, feeding, stopping and
+restarting. It deliberately lets the final timeout expire. The runner requires
+the UART and RTC success messages, the final watchdog marker and a QMP
+watchdog reset event. QEMU instruction counting keeps guest timing independent
+of host scheduling. Run only in the emulator.
+
 ## Board-tested release images
 
 The board operator reported normal operation of both RT-Thread images from

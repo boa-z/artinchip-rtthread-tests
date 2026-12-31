@@ -16,12 +16,11 @@ BOARDS = {
 }
 
 
-def run_board(rtt, board, qemu, machine, out):
+def copy_board(rtt, board, out):
     source = rtt / 'bsp/artinchip'
     ignore = shutil.ignore_patterns('build', 'dist', '__pycache__', '.sconsign*', '*.elf', '*.bin', '*.map')
     shutil.copytree(source / board, out, ignore=ignore)
     shutil.copytree(source / 'libraries', out / 'libraries', ignore=ignore)
-    shutil.copyfile(Path(__file__).resolve().parents[1] / 'tests/gpio_native.c', out / 'applications/main.c')
     if board == 'd133cbs-qfn88-v1-2':
         # The Demo88 model exposes 8 MiB. Limit only the test copy's heap.
         linker = out / 'link.lds'
@@ -29,6 +28,11 @@ def run_board(rtt, board, qemu, machine, out):
         if script.count('LENGTH = 0x01000000') != 1:
             raise ValueError('Unexpected D133CCS linker layout')
         linker.write_text(script.replace('LENGTH = 0x01000000', 'LENGTH = 0x00800000'))
+
+
+def run_board(rtt, board, qemu, machine, out):
+    copy_board(rtt, board, out)
+    shutil.copyfile(Path(__file__).resolve().parents[1] / 'tests/gpio_native.c', out / 'applications/main.c')
     subprocess.run(['scons', '-j4'], cwd=out, env=dict(os.environ, RTT_ROOT=str(rtt)), check=True)
     cmd = [qemu, '-M', machine, '-display', 'none', '-monitor', 'none', '-serial', 'stdio',
            '-device', 'loader,file=rtthread.elf,cpu-num=0']

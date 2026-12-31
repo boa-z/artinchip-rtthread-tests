@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Exercise two interrupt-driven UARTs, an RTC alarm and watchdog reset in QEMU."""
+import argparse
+from contextlib import ExitStack
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import tempfile
+
+from test_gpio import BOARDS, copy_board
+
+
+def build(rtt, board, out):
+    copy_board(rtt, board, out)
+    shutil.copyfile(Path(__file__).resolve().parents[1] / 'tests/peripherals.c', out / 'applications/main.c')
+    kconfig = out / 'Kconfig'
+    kconfig.write_text(kconfig.read_text().replace('../../..', str(rtt)).replace('../libraries', 'libraries'))
+    config = out / '.config'
+    lines = config.read_text()
+    for key in ['BSP_USING_UART1', 'BSP_USING_UART2', 'RT_USING_ALARM']:
+        lines = lines.replace(f'# CONFIG_{key} is not set', f'CONFIG_{key}=y')
+    config.write_text(lines + '\nCONFIG_RT_ALARM_STACK_SIZE=2048\nCONFIG_RT_ALARM_PRIORITY=10\n')
+    for option in ['--pyconfig-silent', '-j4']:
+        subprocess.run(['scons', option], cwd=out, env=dict(os.environ, RTT_ROOT=str(rtt)), check=True)
+
+
+def exercise(out, binary, machine):
+    cmd = [binary, '-M', machine, '-display', 'none', '-monitor', 'none', '-serial', 'file:console.log', '-qmp', 'stdio',
+           '-device', 'loader,file=rtthread.elf,cpu-num=0', '-icount', 'shift=6,sleep=off', '-no-reboot']
+    with ExitStack() as stack:
+        ports = []
+        descriptors = []
+        for index in (1, 2):
+            host, guest = socket.socketpair()
+            stack.enter_context(host)
+            stack.enter_context(guest)
+            host.settimeout(5)
+            ports.append(host)
+            descriptors.append(guest.fileno())
+            cmd.extend(['-chardev', f'socket,id=u{index},fd={guest.fileno()}', '-serial', f'chardev:u{index}'])
+        proc = stack.enter_context(subprocess.Popen(cmd, cwd=out, pass_fds=descriptors,
+                                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE))
+        stack.callback(proc.kill)
+        proc.stdin.write(b'{"execute":"qmp_capabilities"}\n')
+        proc.stdin.flush()
+        for port, request in zip(ports, [b'A', b'C']):
+            if port.recv(1) != request:
+                raise RuntimeError('Unexpected UART output')
+            port.sendall(bytes([request[0] + 1]))
+        try:
+            proc.wait(timeout=45)
+        finally:
+            log = (out / 'console.log').read_text(errors='replace')
+            print(out.name, log, flush=True)
+        events = [json.loads(line) for line in proc.stdout]
+        reset = any(event.get('event') == 'WATCHDOG' and event['data']['action'] == 'reset'
+                    for event in events)
+        if proc.returncode or not reset or 'FAIL' in log or not all(
+                marker in log for marker in ('UART PASS', 'RTC PASS', 'WDT armed')):
+            raise RuntimeError(f'{out.name}: expected watchdog reset after peripheral checks: {events}')
+        print(out.name, 'WDT reset PASS', flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--rtt', type=Path, required=True)
+    parser.add_argument('--qemu-dir', type=Path, required=True)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        for board, (binary, machine) in BOARDS.items():
+            out = Path(tmp) / board
+            build(args.rtt.resolve(), board, out)
+            exercise(out, args.qemu_dir.resolve() / binary, machine)
