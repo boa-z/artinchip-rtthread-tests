@@ -4,6 +4,38 @@ Board diagnostics and serial regression tests for native ArtInChip RT-Thread BSP
 
 The firmware registers 13 RT-Thread utest cases and retains the R10d FinSH commands for interactive use. The host runner saves a serial transcript and a JSON report per run. It runs individual cases by name. Flashing, reboot and destructive media operations are manual steps.
 
+## Native D13x and D21x GPIO regression
+
+Build [the shared GPIO BSP](https://github.com/boa-z/rt-thread/commit/2105656bdec16c65265830efbddf3641b5dc6405)
+with its checked-in configurations and the bare-metal RISC-V toolchain.
+Use [ArtInChip QEMU](https://github.com/boa-z/qemu-artinchip/commit/5e32fea553fc3238d47662a4ba4038d98aaa17d3)
+with both riscv32-softmmu and riscv64-softmmu.
+
+~~~sh
+python3 tools/test_gpio.py --rtt ../rt-thread-aic-native --qemu-dir ../qemu/build
+~~~
+
+The runner copies each BSP and replaces the application in a temporary directory.
+It boots the diagnostic ELF directly and checks output latches, open-drain
+release, input pulls, pin numbering, masking, re-enabling and callback
+replacement on PB.6 and PB.7. Each board must print `GPIO PASS`. The Demo88
+model has 8 MiB of PSRAM, so the runner limits the test copy to 8 MiB.
+The D133CCS firmware uses 16 MiB. Run this diagnostic only in QEMU.
+
+## Board-tested release images
+
+The board operator reported normal operation of both RT-Thread images from
+[firmware-build-4-1](https://github.com/boa-z/artinchip-firmware/releases/tag/firmware-build-4-1).
+The hashes below identify the published assets. The operator supplied the
+filenames and reported the results without a serial transcript or local digests.
+
+| Image | Release SHA-256 |
+| --- | --- |
+| d133cbs-qfn88-v1-2.img | `2ea87a716213e0489145e9c2f583b3cc115f74dffd83b342843b0abf3c168fa2` |
+| d213ecv-demo-v4-0.img | `f7f1a1611999b8b40fc6a5cef57a004cc4e6472a3eae4920daa88de0ce1252cb` |
+
+The shared GPIO driver is a later development change and requires fresh board tests.
+
 ## Build the diagnostic application
 
 Use Linux, Python 3.9 or newer, SCons, a GNU RISC-V bare-metal toolchain and a local LVGL v9.6.1 source tree with RT-Thread support. The reference build used riscv64-unknown-elf GCC 10.2.0. The BSP provides startup, peripheral drivers and the LVGL port. Use the tested [RT-Thread revision](https://github.com/boa-z/rt-thread/commit/f1b5230805420d510d17eaeeab48bb84ccb7d9d1).
