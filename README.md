@@ -24,7 +24,7 @@ The D133CCS firmware uses 16 MiB. Run this diagnostic only in QEMU.
 
 ## Native UART, RTC and watchdog regression
 
-Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/45f64e4301242445513ff0aa896126eb5145ea08)
+Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/944e453beab3d78073e6f32ae01489b2c4f815de)
 and the same QEMU binaries as the GPIO test. Install SCons and kconfiglib.
 Run on a POSIX host with socket pairs and file descriptor passing.
 
@@ -44,7 +44,7 @@ of host scheduling. Run only in the emulator.
 
 ## Native buses, sensors, storage and graphics
 
-Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/45f64e4301242445513ff0aa896126eb5145ea08)
+Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/944e453beab3d78073e6f32ae01489b2c4f815de)
 and the ArtInChip QEMU revision above. Run from this repository with SCons,
 the RISC-V toolchain and RT-Thread Kconfig dependencies available.
 
@@ -101,6 +101,24 @@ The D133 test copy links newlib-nano (requires nano.specs). With GCC 16
 full newlib, memcmp uses an unaligned word load on a FAT header. The E907
 model at 5e32fea553 does not implement MXSTATUS.MM. Recheck the normal
 library on physical hardware. Never connect a host-mode USB0 port to a PC.
+
+## Audio DMA and LVDS scanout
+
+The I/O test also plays five blocks at each of 8, 12, 16, 24, 32 and 48 kHz.
+It checks the exact increase of the codec TX counter, the amplifier output
+latch before, during and after playback, and a concurrent NAND read.
+These checks do not measure an analog waveform or sound quality.
+
+Build QEMU with Pixman and run
+`python3 tools/test_lvds.py --rtt ../rt-thread-aic-native --qemu-dir ../qemu/build`.
+The runner captures both QMP scanouts. Every pixel of the first red frame
+and the second green/blue split frame must match after the VSYNC fence.
+It also checks an invalid rectangle, a misaligned flip and D133 backlight control.
+The physical panel, wiring, polarity and illumination still need board tests.
+
+The native workflow pins both source revisions. It runs on pushes touching
+the test suites or workflow and on manual dispatch, with separate stock
+and CAN fixture binaries. All jobs are read-only and use disposable media.
 
 ## Board-tested release images
 

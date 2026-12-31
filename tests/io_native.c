@@ -2,13 +2,54 @@
 
 #include <rtdevice.h>
 #include <drivers/mtd_nand.h>
+#include <drivers/dev_audio.h>
 #include "board.h"
 #include "aic_ge.h"
+#include "aic_gpio_reg.h"
 
 #define CHECK(expr) do { if (!(expr)) { rt_kprintf("IO FAIL %d %s\n", __LINE__, #expr); return -1; } } while (0)
 
 rt_align(64) static rt_uint16_t source[64], target[64];
 static rt_uint8_t data[4098];
+
+static int playback(struct rt_mtd_nand_device *nand, int rate)
+{
+    static rt_int16_t pcm[2048];
+    rt_device_t dev = rt_device_find("sound0");
+    struct rt_audio_caps caps = { AUDIO_TYPE_OUTPUT, AUDIO_DSP_PARAM, .udata.config = { rate, 2, 16 } };
+    int stream = AUDIO_STREAM_REPLAY;
+    rt_base_t pa = rt_pin_get(BSP_AUDIO_PA_PIN);
+    rt_uint32_t before = aic_read32(0x1861004cUL);
+
+    CHECK(dev && pa >= 0 && !rt_device_open(dev, RT_DEVICE_OFLAG_WRONLY));
+    rt_ubase_t output = AIC_GPIO_BASE + (pa / 32) * AIC_GPIO_GROUP_STRIDE + 4;
+    rt_uint32_t mask = 1U << (pa % 32);
+    CHECK(aic_read32(output) & mask);
+    caps.udata.config.samplerate = 44100;
+    CHECK(rt_device_control(dev, AUDIO_CTL_CONFIGURE, &caps) != RT_EOK);
+    caps.udata.config.samplerate = rate;
+    CHECK(!rt_device_control(dev, AUDIO_CTL_CONFIGURE, &caps));
+    for (int i = 0; i < 2048; i++)
+    {
+        pcm[i] = (i % 64 - 32) * 100;
+    }
+    for (int i = 0; i < 5; i++)
+    {
+        CHECK(rt_device_write(dev, 0, pcm, sizeof(pcm)) == sizeof(pcm));
+        if (i == 2)
+        {
+            CHECK(!(aic_read32(output) & mask));
+            CHECK(!rt_mtd_nand_read(nand, 1, data + 1, 2048, RT_NULL, 0));
+        }
+    }
+    CHECK(!rt_device_control(dev, AUDIO_CTL_STOP, &stream));
+    CHECK(!rt_device_close(dev));
+    CHECK(aic_read32(output) & mask);
+    rt_uint32_t count = aic_read32(0x1861004cUL);
+    rt_kprintf("Audio %d Hz count %u -> %u\n", rate, before, count);
+    CHECK(count - before == 5 * 1024);
+    return 0;
+}
 
 int main(void)
 {
@@ -37,7 +78,12 @@ int main(void)
 #else
     rt_adc_device_t adc = (rt_adc_device_t)rt_device_find("adc0");
     CHECK(adc && !rt_adc_enable(adc, BSP_GPAI_CHANNEL));
-    CHECK(rt_adc_read(adc, BSP_GPAI_CHANNEL) == 2048);
+    for (int i = 0; i < 16; i++)
+    {
+        rt_uint32_t raw;
+        CHECK(!adc->ops->convert(adc, BSP_GPAI_CHANNEL, &raw));
+        CHECK(raw == 2048);
+    }
     CHECK(!rt_adc_disable(adc, BSP_GPAI_CHANNEL));
     rt_kprintf("ADC PASS\n");
 #endif
@@ -108,6 +154,12 @@ int main(void)
     CHECK(aic_ge_rgb565(target, source, 0x80000020U, 32, 2, 0) == -RT_EINVAL);
     for (int i = 0; i < 64; i++)
         CHECK(target[i] == 0x07e0);
-    rt_kprintf("GE PASS\nIO PASS\n");
+    rt_kprintf("GE PASS\n");
+    static const int rates[] = {48000, 32000, 24000, 16000, 12000, 8000};
+    for (rt_size_t i = 0; i < sizeof(rates) / sizeof(rates[0]); i++)
+    {
+        CHECK(!playback(nand, rates[i]));
+    }
+    rt_kprintf("Audio PASS\nIO PASS\n");
     return 0;
 }

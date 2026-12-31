@@ -20,7 +20,7 @@ def run_board(rtt, board, qemu, machine, out, can, alternate=False):
     kconfig.write_text(kconfig.read_text().replace('../../..', str(rtt)).replace('../libraries', 'libraries'))
     config = out / '.config'
     buses = ['I2C0', 'I2C2' if board.startswith('d133') else 'I2C3', 'GT911', 'GPAI',
-             'TSEN', 'PWM', 'SPI0', 'W25N01GV', 'SDMC1', 'GE']
+             'AUDIO', 'TSEN', 'PWM', 'SPI0', 'W25N01GV', 'SDMC1', 'GE']
     if can:
         buses.append('CAN0')
     if alternate:
