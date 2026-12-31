@@ -1,0 +1,84 @@
+name: Native ArtInChip peripheral tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/native.yml'
+      - 'tests/**'
+      - 'tools/test_*.py'
+      - 'tools/qemu-can-rc.patch'
+permissions:
+  contents: read
+env:
+  RTT_REV: 0a198a3eee466057c4febda0218607a6c6b72479
+  QEMU_REV: 5e32fea553fc3238d47662a4ba4038d98aaa17d3
+
+jobs:
+  qemu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Host unit tests
+        run: python3 -m unittest discover -s tests
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: boa-z/rt-thread
+          ref: ${{ env.RTT_REV }}
+          path: rt-thread
+          persist-credentials: false
+          sparse-checkout: |
+            bsp/artinchip
+            components
+            include
+            libcpu
+            src
+            tools
+      - name: Prepare toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ninja-build libglib2.0-dev libfdt-dev
+          toolchain=riscv64-unknown-elf-toolchain-10.2.0-2020.12.8-x86_64-linux-ubuntu14
+          curl -fLsS --retry 4 -o "$RUNNER_TEMP/gcc.tar.gz"             "https://github.com/RT-Thread/toolchains-ci/releases/download/v1.4/$toolchain.tar.gz"
+          echo "bd857242b7c64b1a98c56b35bc801864ac4205d03f383c7010a90c5d0bb9549a  $RUNNER_TEMP/gcc.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gcc.tar.gz" -C "$RUNNER_TEMP"
+          echo "RTT_EXEC_PATH=$RUNNER_TEMP/$toolchain/bin" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/packages"
+          echo "PKGS_DIR=$RUNNER_TEMP/packages" >> "$GITHUB_ENV"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install scons==4.8.1 kconfiglib==14.1.0
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        id: emulator
+        with:
+          path: emulators
+          key: native-v1-ubuntu24-${{ runner.arch }}-${{ env.QEMU_REV }}-${{ hashFiles('tools/qemu-can-rc.patch') }}
+      - name: Build stock and CAN test emulators
+        if: steps.emulator.outputs.cache-hit != 'true'
+        run: |
+          git init -q qemu
+          git -C qemu fetch --depth=1 https://github.com/boa-z/qemu-artinchip.git "$QEMU_REV"
+          git -C qemu checkout --detach "$QEMU_REV"
+          mkdir -p build emulators/{stock,can}
+          (cd build && ../qemu/configure --target-list=riscv32-softmmu,riscv64-softmmu             --disable-docs --disable-debug-info --disable-werror --without-default-features             --enable-tcg --enable-fdt=system)
+          ninja -C build -j4 qemu-system-riscv32 qemu-system-riscv64
+          cp build/qemu-system-riscv{32,64} emulators/stock/
+          git -C qemu apply "$GITHUB_WORKSPACE/tools/qemu-can-rc.patch"
+          ninja -C build -j4 qemu-system-riscv32 qemu-system-riscv64
+          cp build/qemu-system-riscv{32,64} emulators/can/
+      - name: Run stock peripheral suites
+        id: stock
+        run: |
+          failed=0
+          for suite in gpio peripherals io gmac usbh; do
+            echo "::group::$suite"
+            python3 "tools/test_$suite.py" --rtt rt-thread --qemu-dir emulators/stock || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
+      - name: Run CAN loopback on the read-to-clear fixture
+        if: ${{ !cancelled() && steps.stock.outcome != 'skipped' }}
+        run: python3 tools/test_io.py --rtt rt-thread --qemu-dir emulators/can --can
