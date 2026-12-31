@@ -24,7 +24,7 @@ The D133CCS firmware uses 16 MiB. Run this diagnostic only in QEMU.
 
 ## Native UART, RTC and watchdog regression
 
-Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/7b2b0f82292707e193e312b1653830e243d7788e)
+Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/45f64e4301242445513ff0aa896126eb5145ea08)
 and the same QEMU binaries as the GPIO test. Install SCons and kconfiglib.
 Run on a POSIX host with socket pairs and file descriptor passing.
 
@@ -32,15 +32,51 @@ Run on a POSIX host with socket pairs and file descriptor passing.
 python3 tools/test_peripherals.py --rtt ../rt-thread-aic-native --qemu-dir ../qemu/build
 ~~~
 
-The runner enables UART1, UART2 and RTC alarms in temporary BSP copies.
-Two socket pairs verify separate transmit paths and interrupt-driven replies.
-D133 also checks PD2–PD5 function selection. D213 UART2 is tested at the
+The runner enables UART1 through UART7 and RTC alarms in temporary BSP copies.
+Seven socket pairs verify separate transmit paths and interrupt-driven replies.
+D133 also checks PD2–PD5 and PE0–PE9 function selection. D213 UART2 is tested at the
 controller level only. The RTC test sets a fixed time and expects one alarm.
 The watchdog test checks invalid timeouts, time left, feeding, stopping and
 restarting. It deliberately lets the final timeout expire. The runner requires
 the UART and RTC success messages, the final watchdog marker and a QMP
 watchdog reset event. QEMU instruction counting keeps guest timing independent
 of host scheduling. Run only in the emulator.
+
+## Native buses, sensors, storage and graphics
+
+Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/45f64e4301242445513ff0aa896126eb5145ea08)
+and the ArtInChip QEMU revision above. Run from this repository with SCons,
+the RISC-V toolchain and RT-Thread Kconfig dependencies available.
+
+~~~sh
+python3 tools/test_io.py --rtt ../rt-thread-aic-native --qemu-dir ../qemu/build
+~~~
+
+The runner builds temporary configurations and attaches an erased W25N01GV
+and a patterned 64 MiB SD image. Each application verifies GT911 ID after
+an I²C NACK, both raw THS channels, PWM configuration and bounds, SPI
+transmit using READ ID, NAND page reads, unaligned multi-sector SD reads
+with guard bytes, and RGB565 fill, copy and stride overflow rejection.
+The first D133 run and the D213 run use GPAI and SPI DMA. A second D133
+run checks I²C1 and UART3–7 registration with GPAI off and SPI in FIFO mode.
+Expect three `IO PASS` markers. These are simulator tests only.
+
+### Optional CAN loopback
+
+The stock emulator at `5e32fea553` models CAN_INTR as write-one-to-clear.
+D13x User Manual 12.6.5.4 and D21x User Manual 11.6 describe read-to-clear
+TX/error flags and RX held until FIFO release. The stock model can leave the
+interrupt asserted indefinitely. Use the following test fixture in a
+disposable emulator checkout for the additional four standard/extended
+data and remote frames on CAN0. It changes the model for all users of that
+CAN device, including the D21x qtest that expects the old semantics.
+Keep this build separate from the stock regression build.
+
+~~~sh
+git -C ../qemu-can apply "$PWD/tools/qemu-can-rc.patch"
+ninja -C ../qemu-can/build qemu-system-riscv32 qemu-system-riscv64
+python3 tools/test_io.py --rtt ../rt-thread-aic-native --qemu-dir ../qemu-can/build --can
+~~~
 
 ## Board-tested release images
 

@@ -1,0 +1,40 @@
+diff --git a/hw/net/can/artinchip_can.c b/hw/net/can/artinchip_can.c
+index bc79a7d095..bf6dc45171 100644
+--- a/hw/net/can/artinchip_can.c
++++ b/hw/net/can/artinchip_can.c
+@@ -262,6 +262,7 @@ static void artinchip_can_command(ArtInChipCANState *s, uint8_t command)
+         s->used -= len;
+         if (!--s->count) {
+             s->status &= ~CAN_RX_READY;
++            s->pending &= ~CAN_RX_IRQ;
+         }
+     }
+     if (command & CAN_OVR_CLEAR) {
+@@ -286,8 +287,14 @@ static uint64_t artinchip_can_read(void *opaque, hwaddr offset, unsigned size)
+         return 0;
+     case CAN_STATUS:
+         return s->status;
+-    case CAN_IRQ:
+-        return s->pending;
++    case CAN_IRQ: {
++        uint8_t pending = s->pending;
++
++        /* D13x manual 12.6.5.4: RX follows the FIFO, other bits are RC. */
++        s->pending &= CAN_RX_IRQ;
++        artinchip_can_update_irq(s);
++        return pending;
++    }
+     case CAN_IRQ_ENABLE:
+         return s->enabled;
+     case CAN_TIMING0 ... CAN_TIMING1:
+@@ -343,10 +350,6 @@ static void artinchip_can_write(void *opaque, hwaddr offset, uint64_t value,
+         artinchip_can_command(s, value);
+         return;
+     case CAN_IRQ:
+-        s->pending &= ~value;
+-        if (s->count) {
+-            s->pending |= CAN_RX_IRQ;
+-        }
+         break;
+     case CAN_IRQ_ENABLE:
+         s->enabled = value;

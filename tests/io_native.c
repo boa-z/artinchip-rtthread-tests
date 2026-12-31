@@ -1,0 +1,113 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#include <rtdevice.h>
+#include <drivers/mtd_nand.h>
+#include "board.h"
+#include "aic_ge.h"
+
+#define CHECK(expr) do { if (!(expr)) { rt_kprintf("IO FAIL %d %s\n", __LINE__, #expr); return -1; } } while (0)
+
+rt_align(64) static rt_uint16_t source[64], target[64];
+static rt_uint8_t data[4098];
+
+int main(void)
+{
+    struct rt_i2c_bus_device *bus = rt_i2c_bus_device_find(BSP_GT911_BUS);
+    rt_uint8_t id[4] = {0};
+    rt_device_t touch = rt_device_find("touch");
+    struct rt_device_pwm *pwm = (void *)rt_device_find("pwm0");
+    struct rt_mtd_nand_device *nand = (void *)rt_device_find("nand0");
+    rt_device_t sd = RT_NULL;
+
+    CHECK(bus && touch && rt_i2c_bus_device_find("i2c0"));
+    CHECK(rt_i2c_master_recv(bus, 0x61, 0, id, 1) != 1);
+    CHECK(!rt_device_control(touch, RT_TOUCH_CTRL_GET_ID, id));
+    CHECK(!rt_memcmp(id, "911", 3));
+    rt_kprintf("GT911 after NACK PASS\n");
+
+#ifdef BSP_USING_I2C1
+    CHECK(rt_i2c_bus_device_find("i2c1") && !rt_device_find("adc0"));
+    for (int i = 3; i <= 7; i++)
+    {
+        char name[] = "uart0";
+        name[4] += i;
+        CHECK(rt_device_find(name));
+    }
+    rt_kprintf("I2C1 UART3-7 PASS\n");
+#else
+    rt_adc_device_t adc = (rt_adc_device_t)rt_device_find("adc0");
+    CHECK(adc && !rt_adc_enable(adc, BSP_GPAI_CHANNEL));
+    CHECK(rt_adc_read(adc, BSP_GPAI_CHANNEL) == 2048);
+    CHECK(!rt_adc_disable(adc, BSP_GPAI_CHANNEL));
+    rt_kprintf("ADC PASS\n");
+#endif
+    rt_adc_device_t tsen = (rt_adc_device_t)rt_device_find("tsen");
+    rt_uint32_t sample;
+    CHECK(tsen && rt_adc_enable(tsen, 2) == -RT_EINVAL);
+    CHECK(tsen->ops->convert(tsen, 0, &sample) == -RT_EBUSY);
+    CHECK(!rt_adc_enable(tsen, 0) && !rt_adc_enable(tsen, 1));
+    CHECK(rt_adc_read(tsen, 0) == 1930 && rt_adc_read(tsen, 1) == 1932);
+    CHECK(!rt_adc_disable(tsen, 0) && rt_adc_read(tsen, 1) == 1932);
+    CHECK(!rt_adc_disable(tsen, 1));
+    rt_kprintf("TSEN PASS\n");
+    CHECK(pwm && !rt_pwm_set(pwm, BSP_PWM_CHANNEL, 50000, 12000));
+    CHECK(!rt_pwm_enable(pwm, BSP_PWM_CHANNEL));
+    CHECK(rt_pwm_set(pwm, BSP_PWM_CHANNEL, 100, 101) != RT_EOK);
+    CHECK(!rt_pwm_disable(pwm, BSP_PWM_CHANNEL));
+    rt_kprintf("PWM PASS\n");
+
+#ifdef BSP_USING_CAN0
+    rt_device_t can = rt_device_find("can0");
+    CHECK(can && !rt_device_open(can, RT_DEVICE_FLAG_INT_RX | RT_DEVICE_FLAG_INT_TX));
+    CHECK(!rt_device_control(can, RT_CAN_CMD_SET_MODE, (void *)(rt_ubase_t)RT_CAN_MODE_LOOPBACK));
+    for (int i = 0; i < 4; i++)
+    {
+        struct rt_can_msg tx = { .id = 0x456, .len = 8, .data = {1,2,3,4,5,6,7,8} };
+        struct rt_can_msg rx = { .hdr_index = -1 };
+
+        tx.ide = i & 1;
+        tx.rtr = i >> 1;
+        if (tx.ide)
+            tx.id = 0x1abc1234;
+        CHECK(rt_device_write(can, 0, &tx, sizeof(tx)) == sizeof(tx));
+        rt_thread_mdelay(5);
+        CHECK(rt_device_read(can, 0, &rx, sizeof(rx)) == sizeof(rx));
+        CHECK(rx.id == tx.id && rx.ide == tx.ide && rx.rtr == tx.rtr && rx.len == tx.len);
+        CHECK(tx.rtr || !rt_memcmp(tx.data, rx.data, 8));
+    }
+    CHECK(!rt_device_close(can));
+    rt_kprintf("CAN PASS\n");
+
+#endif
+    CHECK(nand && rt_mtd_nand_read_id(nand) == 0xefaa21);
+    /* READ ID with extra dummy clocks exercises transmit DMA without WREN. */
+    struct rt_spi_device *flash = (void *)rt_device_find("spi00");
+    data[0] = 0x9f;
+    CHECK(flash && rt_spi_send(flash, data, 256) == 256);
+    CHECK(!rt_mtd_nand_read(nand, 0, data + 1, 2048, RT_NULL, 0));
+    for (int i = 1; i <= 2048; i++)
+        CHECK(data[i] == 0xff);
+    rt_kprintf("NAND PASS\n");
+    for (int i = 0; !sd && i < 100; i++)
+    {
+        rt_thread_mdelay(10);
+        sd = rt_device_find("sd0");
+    }
+    CHECK(sd && !rt_device_open(sd, RT_DEVICE_OFLAG_RDONLY));
+    data[0] = 0xa5;
+    data[4097] = 0x5a;
+    CHECK(rt_device_read(sd, 8, data + 1, 8) == 8);
+    CHECK(data[0] == 0xa5 && data[4097] == 0x5a);
+    for (int i = 0; i < 4096; i++)
+        CHECK(data[i + 1] == (rt_uint8_t)i);
+    CHECK(!rt_device_close(sd));
+    rt_kprintf("SD PASS\n");
+
+    CHECK(!aic_ge_rgb565(source, RT_NULL, 32, 32, 2, 0xff00ff00));
+    CHECK(!aic_ge_rgb565(target, source, 32, 32, 2, 0));
+    CHECK(aic_ge_rgb565(target, source, 0x80000020U, 32, 2, 0) == -RT_EINVAL);
+    for (int i = 0; i < 64; i++)
+        CHECK(target[i] == 0x07e0);
+    rt_kprintf("GE PASS\nIO PASS\n");
+    return 0;
+}

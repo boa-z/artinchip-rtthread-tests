@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Exercise two interrupt-driven UARTs, an RTC alarm and watchdog reset in QEMU."""
+"""Exercise seven interrupt-driven UARTs, an RTC alarm and watchdog reset in QEMU."""
 import argparse
 from contextlib import ExitStack
 import json
@@ -21,7 +21,7 @@ def build(rtt, board, out):
     kconfig.write_text(kconfig.read_text().replace('../../..', str(rtt)).replace('../libraries', 'libraries'))
     config = out / '.config'
     lines = config.read_text()
-    for key in ['BSP_USING_UART1', 'BSP_USING_UART2', 'RT_USING_ALARM']:
+    for key in [f'BSP_USING_UART{i}' for i in range(1, 8)] + ['RT_USING_ALARM']:
         lines = lines.replace(f'# CONFIG_{key} is not set', f'CONFIG_{key}=y')
     config.write_text(lines + '\nCONFIG_RT_ALARM_STACK_SIZE=2048\nCONFIG_RT_ALARM_PRIORITY=10\n')
     for option in ['--pyconfig-silent', '-j4']:
@@ -34,7 +34,7 @@ def exercise(out, binary, machine):
     with ExitStack() as stack:
         ports = []
         descriptors = []
-        for index in (1, 2):
+        for index in range(1, 8):
             host, guest = socket.socketpair()
             stack.enter_context(host)
             stack.enter_context(guest)
@@ -47,9 +47,10 @@ def exercise(out, binary, machine):
         stack.callback(proc.kill)
         proc.stdin.write(b'{"execute":"qmp_capabilities"}\n')
         proc.stdin.flush()
-        for port, request in zip(ports, [b'A', b'C']):
+        for index, port in enumerate(ports):
+            request = bytes([ord('A') + index * 2])
             if port.recv(1) != request:
-                raise RuntimeError('Unexpected UART output')
+                raise RuntimeError(f'Unexpected UART{index + 1} output')
             port.sendall(bytes([request[0] + 1]))
         try:
             proc.wait(timeout=45)

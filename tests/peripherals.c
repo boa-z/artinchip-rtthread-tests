@@ -51,9 +51,18 @@ int main(void)
         rt_ubase_t reg = AIC_GPIO_BASE + 3 * AIC_GPIO_GROUP_STRIDE + AIC_GPIO_PIN_CFG_OFFSET + pin * 4;
         CHECK((aic_read32(reg) & AIC_GPIO_PIN_FUNC_MASK) == 5);
     }
+    for (int pin = 0; pin < 10; pin++)
+    {
+        rt_ubase_t reg = AIC_GPIO_BASE + 4 * AIC_GPIO_GROUP_STRIDE + AIC_GPIO_PIN_CFG_OFFSET + pin * 4;
+        CHECK((aic_read32(reg) & AIC_GPIO_PIN_FUNC_MASK) == 5);
+    }
 #endif
-    CHECK(serial_check("uart1", 'A') == 0);
-    CHECK(serial_check("uart2", 'C') == 0);
+    for (int i = 1; i <= 7; i++)
+    {
+        char name[] = "uart0";
+        name[4] += i;
+        CHECK(serial_check(name, 'A' + (i - 1) * 2) == 0);
+    }
     rt_kprintf("UART PASS\n");
     CHECK(rtc && rt_device_control(rtc, RT_DEVICE_CTRL_RTC_SET_TIME, &now) == RT_EOK);
     CHECK(rt_device_control(rtc, RT_DEVICE_CTRL_RTC_GET_TIME, &readback) == RT_EOK);
