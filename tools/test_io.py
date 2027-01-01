@@ -43,6 +43,14 @@ def run_board(rtt, board, qemu, machine, out, can, alternate=False, adc_v2=False
     keys = ['BSP_USING_' + name for name in buses]
     if dm:
         keys.append('RT_USING_DM')
+        # Emulate delayed scheduling after the final DMA completion in this
+        # disposable copy. The ISR must already have gated FIFO requests.
+        audio = out / 'libraries/drivers/drv_audio.c'
+        source = audio.read_text()
+        wait = 'result = rt_completion_wait(&period_done, period_timeout);'
+        if source.count(wait) != 1:
+            raise RuntimeError('missing audio drain completion')
+        audio.write_text(source.replace(wait, wait + '\n        rt_thread_mdelay(12);'))
         if board.startswith('d213'):
             keys.append('BSP_USING_SPI1')
     if adc_v2:
