@@ -40,6 +40,11 @@ def exercise(out, qemu, machine, expected):
                                [contact(0, 'begin'), *position(0, 4096), *position(2, 16384)],
                                [contact(2, 'end')], position(0, 24576), [contact(0, 'end')]):
                     qmp(proc, 'input-send-event', events=events)
+                for attempt in range(3):
+                    console(host, f'TOUCH IRQ {attempt} ready'.encode())
+                    for events in ([contact(2, 'begin'), *position(2, 8192)],
+                                   position(2, 16384), [contact(2, 'end')]):
+                        qmp(proc, 'input-send-event', events=events)
                 console(host, b'TOUCH events PASS')
             finally:
                 proc.kill()
@@ -59,7 +64,7 @@ def run_board(rtt, board, qemu, machine, out):
     env = dict(os.environ, RTT_ROOT=str(rtt))
     subprocess.run(['scons', '--pyconfig-silent'], cwd=out, env=env, check=True)
     selected = set(config.read_text().splitlines())
-    missing = [key for key in keys if f'CONFIG_{key}=y' not in selected]
+    missing = [key for key in keys + ['RT_TOUCH_PIN_IRQ'] if f'CONFIG_{key}=y' not in selected]
     if missing:
         raise RuntimeError(f'Missing options {missing}')
     dts = out / 'board/rtthread.dts'
@@ -76,6 +81,12 @@ def run_board(rtt, board, qemu, machine, out):
     invalid_rate = original + '\n&i2c0 { clock-frequency = <199>; };\n'
     missing_reg = original.replace('touchscreen@5d', 'touchscreen').replace('reg = <0x5d>;', '')
     oversized = original.replace('touchscreen@5d', 'touchscreen@1005d').replace('reg = <0x5d>', 'reg = <0x1005d>')
+    reset = 10 if port == 2 else 8
+    irq = f'irq-gpios = <&gpio 0 {reset + 1} 0>;'
+    if original.count(irq) != 1:
+        raise RuntimeError('Expected one GT911 interrupt pin')
+    invalid_pin = b'skipped gpio provider=1 PASS'
+    invalid_gpio = b'skipped gpio provider=0 PASS'
     for name, tree, expected in [
         ('default', original, b'ready 5d 100000 100000 i2c0=1'),
         ('alternate', alternate, b'ready 14 333333 328767 i2c0=0'),
@@ -84,11 +95,33 @@ def run_board(rtt, board, qemu, machine, out):
         ('disabled panel', disabled, b'skipped disabled PASS'),
         ('missing reg', missing_reg, b'skipped missing PASS'),
         ('oversized reg', oversized, b'skipped oversized PASS'),
+        ('missing reset', original.replace(f'reset-gpios = <&gpio 0 {reset} 1>;', ''), invalid_pin),
+        ('duplicate irq', original.replace(irq, irq[:-1] + ', <&gpio 1 7 0>;'), invalid_pin),
+        ('unknown phandle', original.replace(irq, 'irq-gpios = <0x123456 0 0 0>;'), invalid_pin),
+        ('missing irq', original.replace(irq, ''), invalid_pin),
+        ('same pins', original.replace(irq, f'irq-gpios = <&gpio 0 {reset} 0>;'), invalid_pin),
+        ('invalid offset', original.replace(irq, 'irq-gpios = <&gpio 0 32 0>;'), invalid_pin),
+        ('invalid bank', original.replace(irq, 'irq-gpios = <&gpio 7 0 0>;'), invalid_pin),
+        ('truncated irq', original.replace(irq, f'irq-gpios = <&gpio 0 {reset + 1}>;'), invalid_pin),
+        ('wrong provider', original.replace(irq, 'irq-gpios = <&i2c0 0 0 0>;'), invalid_pin),
+        ('disabled gpio', original + '\n&gpio { status = "disabled"; };\n', invalid_gpio),
+        ('short gpio', original + '\n&gpio { reg = <0x18700000 0x100>; };\n', invalid_gpio),
+        ('bad gpio cells', original.replace('#gpio-cells = <3>', '#gpio-cells = <17>'), invalid_gpio),
+        ('wrong bank irq', original.replace(' 68', ' 69'), invalid_gpio),
     ]:
         dts.write_text(tree)
         subprocess.run(['scons', '-j4'], cwd=out, env=env, check=True)
         exercise(out, qemu, machine, expected)
         print(board, 'I2C GT911', name, 'PASS', flush=True)
+
+    dts.write_text(original)
+    config.write_text(config.read_text().replace('CONFIG_RT_USING_DM=y', '# CONFIG_RT_USING_DM is not set'))
+    subprocess.run(['scons', '--pyconfig-silent'], cwd=out, env=env, check=True)
+    if 'CONFIG_RT_USING_DM=y' in config.read_text().splitlines():
+        raise RuntimeError('Static test still uses DM')
+    subprocess.run(['scons', '-j4'], cwd=out, env=env, check=True)
+    exercise(out, qemu, machine, b'ready static')
+    print(board, 'GT911 static PASS', flush=True)
 
 
 if __name__ == '__main__':

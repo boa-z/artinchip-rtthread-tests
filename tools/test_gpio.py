@@ -45,10 +45,21 @@ def set_boot_clocks(out, int1, fra0=None, frac=0):
     init.write_text(source.replace(call, setup + call))
 
 
-def run_board(rtt, board, qemu, machine, out):
+def run_board(rtt, board, qemu, machine, out, dm=False):
     copy_board(rtt, board, out)
     shutil.copyfile(Path(__file__).resolve().parents[1] / 'tests/gpio_native.c', out / 'applications/main.c')
-    subprocess.run(['scons', '-j4'], cwd=out, env=dict(os.environ, RTT_ROOT=str(rtt)), check=True)
+    env = dict(os.environ, RTT_ROOT=str(rtt))
+    if dm:
+        kconfig = out / 'Kconfig'
+        kconfig.write_text(kconfig.read_text().replace('../../..', str(rtt)).replace('../libraries', 'libraries'))
+        config = out / '.config'
+        config.write_text(config.read_text().replace('# CONFIG_RT_USING_DM is not set', 'CONFIG_RT_USING_DM=y'))
+        subprocess.run(['scons', '--pyconfig-silent'], cwd=out, env=env, check=True)
+        if 'CONFIG_RT_USING_DM=y' not in config.read_text().splitlines():
+            raise RuntimeError('GPIO test requires DM')
+        with (out / 'board/rtthread.dts').open('a') as dts:
+            dts.write('\n&gpio { test-gpios = <&gpio 1 6 16>, <&gpio 1 7 33>; };\n')
+    subprocess.run(['scons', '-j4'], cwd=out, env=env, check=True)
     cmd = [qemu, '-M', machine, '-display', 'none', '-monitor', 'none', '-serial', 'stdio',
            '-device', 'loader,file=rtthread.elf,cpu-num=0']
     with subprocess.Popen(cmd, cwd=out, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
@@ -63,7 +74,7 @@ def run_board(rtt, board, qemu, machine, out):
                     break
                 log.extend(chunk)
                 if b'GPIO PASS' in log:
-                    print(board, 'GPIO PASS', flush=True)
+                    print(board, 'DM' if dm else 'static', 'GPIO PASS', flush=True)
                     return
                 if b'GPIO FAIL' in log and log.endswith(b'\n'):
                     break
@@ -80,3 +91,5 @@ if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         for board, (binary, machine) in BOARDS.items():
             run_board(args.rtt.resolve(), board, args.qemu_dir.resolve() / binary, machine, Path(tmp) / board)
+            run_board(args.rtt.resolve(), board, args.qemu_dir.resolve() / binary, machine,
+                      Path(tmp) / (board + '-dm'), dm=True)

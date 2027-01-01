@@ -38,6 +38,23 @@ int main(void)
     rt_ubase_t cfg = bank + AIC_GPIO_PIN_CFG_OFFSET + 6 * 4;
     rt_base_t level;
 
+#ifdef RT_USING_DM
+    struct rt_ofw_node *np = rt_ofw_find_node_by_path("/gpio@18700000");
+    struct rt_device_pin *gpio;
+    rt_uint8_t mode, value;
+
+    CHECK(np && np->dev && np->dev->drv && rt_device_find("gpio"));
+    gpio = rt_ofw_data(np);
+    CHECK(gpio && np->dev->user_data == gpio && gpio->parent.ofw_node == np);
+    CHECK(gpio->pin_nr == AIC_GPIO_GROUP_COUNT * AIC_GPIO_PINS_PER_GROUP);
+    CHECK(rt_pin_get_named_pin_count(np->dev, "test") == 2);
+    CHECK(rt_pin_get_named_pin(np->dev, "test", 0, &mode, &value) == a);
+    CHECK(mode == PIN_MODE_INPUT_PULLUP && value == PIN_HIGH);
+    CHECK(rt_pin_get_named_pin(np->dev, "test", 1, &mode, &value) == b);
+    CHECK(mode == PIN_MODE_INPUT_PULLDOWN && value == PIN_LOW);
+    CHECK(rt_pin_get_named_pin(np->dev, "test", 2, RT_NULL, RT_NULL) < 0);
+    rt_ofw_node_put(np);
+#endif
     CHECK(a == 38 && b == 39);
     CHECK(rt_pin_get("PB.32") < 0 && rt_pin_get("PB.7x") < 0);
 #ifdef AIC_SOC_D13X

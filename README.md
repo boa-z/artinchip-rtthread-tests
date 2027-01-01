@@ -6,8 +6,8 @@ The firmware registers 13 RT-Thread utest cases and retains the R10d FinSH comma
 
 ## Native D13x and D21x GPIO regression
 
-Build [the shared GPIO BSP](https://github.com/boa-z/rt-thread/commit/2105656bdec16c65265830efbddf3641b5dc6405)
-with its checked-in configurations and the bare-metal RISC-V toolchain.
+Build [the shared GPIO BSP](https://github.com/boa-z/rt-thread/commit/42f15c456cd07f657b2983a94735753642f743ab)
+with SCons, kconfiglib, dtc and the bare-metal RISC-V toolchain.
 Use [ArtInChip QEMU](https://github.com/boa-z/qemu-artinchip/commit/5e32fea553fc3238d47662a4ba4038d98aaa17d3)
 with both riscv32-softmmu and riscv64-softmmu.
 
@@ -16,7 +16,9 @@ python3 tools/test_gpio.py --rtt ../rt-thread-aic-native --qemu-dir ../qemu/buil
 ~~~
 
 The runner copies each BSP and replaces the application in a temporary directory.
-It boots the diagnostic ELF directly and checks output latches, open-drain
+It boots both the default configuration and a device model build. The latter
+resolves two GPIO specifiers on bank B and checks their offsets, polarity,
+pulls and provider binding. Both configurations check output latches, open-drain
 release, input pulls, pin numbering, masking, re-enabling and callback
 replacement on PB.6 and PB.7. Each board must print `GPIO PASS`. The Demo88
 model has 8 MiB of PSRAM, so the runner limits the test copy to 8 MiB.
@@ -24,7 +26,7 @@ The D133CCS firmware uses 16 MiB. Run this diagnostic only in QEMU.
 
 ## Native UART, RTC and watchdog regression
 
-Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/ea74018064758be0873ccf9768c81cb12ac899c1)
+Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/42f15c456cd07f657b2983a94735753642f743ab)
 and the same QEMU binaries as the GPIO test. Install SCons and kconfiglib.
 Run on a POSIX host with socket pairs and file descriptor passing.
 
@@ -58,7 +60,7 @@ of host scheduling. Run only in the emulator.
 
 ## Native buses, sensors, storage and graphics
 
-Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/ea74018064758be0873ccf9768c81cb12ac899c1)
+Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/42f15c456cd07f657b2983a94735753642f743ab)
 and the ArtInChip QEMU revision above. Run from this repository with SCons,
 the RISC-V toolchain and RT-Thread Kconfig dependencies available.
 
@@ -107,17 +109,23 @@ segments and tests channel reuse after cancellation.
 ### Device tree I²C and GT911 touch
 
 Run `python3 tools/test_touch.py --rtt ../rt-thread-aic-native --qemu-dir ../qemu/build`.
-Each board boots seven device trees with the same application. The runner
-checks the platform controller, the I²C client and the polled `touch` device.
-QMP supplies two contacts. The guest checks coordinates, preserves the first
-finger when the report order changes and verifies both releases.
+Each board boots 20 device trees and one static configuration. QMP supplies
+two contacts for the polling test. The guest checks coordinates, preserves
+the first finger when the report order changes and verifies both releases.
+
+The interrupt test checks a busy pin and verifies that a polling close leaves
+another handler enabled. It then opens the device three times. Each press,
+move and release must wake a waiting thread from the pin ISR before any I²C
+read. The last open selects level triggering in the test to verify that a
+report arriving while masked is delivered on re-enable. The test also checks
+automatic level masking and IRQ release on close.
 
 The default panel uses address 0x5d at 100 kHz. A second configuration selects
 0x14 through the reset pins and requests 333333 Hz, giving 328767 Hz. A short
 register range, an inconsistent alias and a 199 Hz limit must each prevent
-I²C0 from registering while the panel bus still works. The remaining boots
-skip a disabled panel and reject missing and oversized address cells. The
-last two copies deliberately trigger device tree compiler warnings.
+I²C0 from registering while the panel bus still works. Negative tests cover
+disabled or malformed devices, invalid GPIO references, duplicate pins and
+incorrect bank interrupts. Some deliberately invalid trees produce dtc warnings.
 
 ### Optional CAN loopback
 
