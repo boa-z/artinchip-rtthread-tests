@@ -24,7 +24,7 @@ The D133CCS firmware uses 16 MiB. Run this diagnostic only in QEMU.
 
 ## Native UART, RTC and watchdog regression
 
-Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/c6fd8605049a3d255217f50396335d1105a47a49)
+Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/51aeedccf201039de20ef489ea03e49bc3d7779b)
 and the same QEMU binaries as the GPIO test. Install SCons and kconfiglib.
 Run on a POSIX host with socket pairs and file descriptor passing.
 
@@ -55,7 +55,7 @@ of host scheduling. Run only in the emulator.
 
 ## Native buses, sensors, storage and graphics
 
-Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/c6fd8605049a3d255217f50396335d1105a47a49)
+Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/51aeedccf201039de20ef489ea03e49bc3d7779b)
 and the ArtInChip QEMU revision above. Run from this repository with SCons,
 the RISC-V toolchain and RT-Thread Kconfig dependencies available.
 
@@ -83,6 +83,10 @@ just above 1.2 GHz. The tests check QSPI and SDMC divisors of 25 and 13,
 preservation of the fractional setting and rejected divider requests.
 Other I/O copies retain the 24 MHz oscillator bypass. The LVDS tests
 check GE and DE divide a 984 MHz parent by five before comparing frames.
+
+The I/O build checks that the linked ELF overrides both weak RISC-V
+D-cache range hooks. The guest exercises aligned and unaligned ranges.
+QEMU does not verify physical cache coherence, which needs hardware testing.
 
 Five simultaneous memory-copy tickets exercise DMA pool exhaustion,
 out-of-order collection, guard bytes, stale tickets and recovery after a

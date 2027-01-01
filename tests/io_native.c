@@ -2,6 +2,7 @@
 
 #include <rtdevice.h>
 #include <interrupt.h>
+#include <cache.h>
 
 #include <drivers/clock_time.h>
 #include <drivers/mtd_nand.h>
@@ -87,6 +88,25 @@ static int check_cmu(void)
     CHECK(aic_read32(AIC_CMU_BASE + AIC_CMU_SDMC1_REG) == sd);
     CHECK(aic_read32(AIC_CMU_BASE + AIC_CMU_GE_REG) == ge);
     rt_kprintf("CMU dividers PASS\n");
+    return 0;
+}
+
+static int check_cache(void)
+{
+    rt_align(64) static rt_uint8_t buffer[192];
+
+    /* Exercise unaligned endpoints and a range spanning several lines.
+     * Write back the entire buffer before discarding any partial line. */
+    rt_memset(buffer, 0xa5, sizeof(buffer));
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, buffer, sizeof(buffer));
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_INVALIDATE, buffer + 31, 100);
+    rt_hw_cpu_dcache_clean_and_invalidate(buffer + 63, 2);
+    rt_hw_cpu_dcache_ops(RT_HW_CACHE_FLUSH, buffer, 0);
+    for (rt_size_t i = 0; i < sizeof(buffer); i++)
+    {
+        CHECK(buffer[i] == 0xa5);
+    }
+    rt_kprintf("RT-Thread cache hooks PASS\n");
     return 0;
 }
 
@@ -253,6 +273,7 @@ int main(void)
     rt_device_t sd = RT_NULL;
 
     CHECK(!check_cmu());
+    CHECK(!check_cache());
     CHECK(!check_dma());
     CHECK(bus && touch && rt_i2c_bus_device_find("i2c0"));
     CHECK(rt_i2c_master_recv(bus, 0x61, 0, id, 1) != 1);

@@ -13,6 +13,19 @@ import time
 from test_gpio import BOARDS, copy_board, set_boot_clocks
 
 
+def check_cache_hooks(out):
+    # QEMU does not model stale CPU cache lines. Reject an ELF that fell
+    # back to the weak generic RISC-V hooks on these non-Zicbom CPUs.
+    prefix = os.getenv('RTT_CC_PREFIX') or 'riscv64-unknown-elf-'
+    nm = os.path.join(os.getenv('RTT_EXEC_PATH', ''), prefix + 'nm')
+    symbols = subprocess.check_output([nm, '--defined-only', out / 'rtthread.elf'], text=True)
+    strong = {parts[2] for line in symbols.splitlines()
+              if len(parts := line.split()) == 3 and parts[1] == 'T'}
+    missing = {'rt_hw_cpu_dcache_ops', 'rt_hw_cpu_dcache_clean_and_invalidate'} - strong
+    if missing:
+        raise RuntimeError(f'Missing BSP cache hooks: {sorted(missing)}')
+
+
 def run_board(rtt, board, qemu, machine, out, can, alternate=False, adc_v2=False):
     copy_board(rtt, board, out)
     shutil.copyfile(Path(__file__).resolve().parents[1] / 'tests/io_native.c', out / 'applications/main.c')
@@ -41,11 +54,13 @@ def run_board(rtt, board, qemu, machine, out, can, alternate=False, adc_v2=False
     env = dict(os.environ, RTT_ROOT=str(rtt))
     subprocess.run(['scons', '--pyconfig-silent'], cwd=out, env=env, check=True)
     selected = set(config.read_text().splitlines())
-    missing = [key for key in keys if f'CONFIG_{key}=y' not in selected]
+    required = keys + ['RT_USING_CACHE']
+    missing = [key for key in required if f'CONFIG_{key}=y' not in selected]
     if missing or (alternate and 'CONFIG_BSP_USING_GPAI=y' in selected):
         raise RuntimeError(f'Invalid pin selection or missing options {missing}')
     subprocess.run(['scons', '-j4'], cwd=out, env=env, check=True)
 
+    check_cache_hooks(out)
     with (out / 'sd.raw').open('wb') as card:
         card.truncate(64 << 20)
         card.seek(8 * 512)
