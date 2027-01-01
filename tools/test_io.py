@@ -20,7 +20,7 @@ def run_board(rtt, board, qemu, machine, out, can, alternate=False, adc_v2=False
     kconfig.write_text(kconfig.read_text().replace('../../..', str(rtt)).replace('../libraries', 'libraries'))
     config = out / '.config'
     buses = ['I2C0', 'I2C2' if board.startswith('d133') else 'I2C3', 'GT911', 'GPAI',
-             'AUDIO', 'TSEN', 'PWM', 'SPI0', 'W25N01GV', 'SDMC1', 'GE']
+             'AUDIO', 'TSEN', 'PWM', 'CLOCK_TIMER', 'DMA_MEMCPY', 'SPI0', 'W25N01GV', 'SDMC1', 'GE']
     if can:
         buses.append('CAN0')
     if alternate:
@@ -30,6 +30,13 @@ def run_board(rtt, board, qemu, machine, out, can, alternate=False, adc_v2=False
     keys = ['BSP_USING_' + name for name in buses]
     if adc_v2:
         keys.append('RT_USING_ADC_V2')
+        # Set the loader clock in the disposable board copy, after QEMU reset.
+        init = out / 'board/board.c'
+        call = '    aic_clock_init();'
+        if init.read_text().count(call) != 1:
+            raise RuntimeError('missing board clock handoff')
+        init.write_text(init.read_text().replace(
+            call, '    aic_write32(AIC_CMU_BASE + 4, 0x88153100U);\n' + call))
     if not alternate:
         keys.extend(['BSP_SPI_RX_DMA', 'BSP_SPI_TX_DMA'])
     lines = config.read_text().splitlines()

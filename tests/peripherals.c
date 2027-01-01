@@ -19,7 +19,34 @@ static int serial_check(const char *name, char token)
     rt_device_t port = rt_device_find(name);
     char reply = 0;
 
+#ifdef RT_USING_SERIAL_V2
+    rt_uint8_t tx[193], rx[49];
+    rt_size_t received = 0;
+    rt_uint16_t flags = RT_SERIAL_RX_NON_BLOCKING | RT_SERIAL_TX_BLOCKING;
+    CHECK(port && !rt_device_open(port, RT_DEVICE_OFLAG_RDWR | flags));
+    tx[0] = token;
+    for (int i = 1; i < sizeof(tx); i++)
+    {
+        tx[i] = i - 1;
+    }
+    CHECK(rt_device_write(port, 0, tx, sizeof(tx)) == sizeof(tx));
+    for (int i = 0; i < 100 && received < sizeof(rx); i++)
+    {
+        rt_ssize_t len = rt_device_read(port, 0, rx + received, sizeof(rx) - received);
+        CHECK(len >= 0);
+        received += len;
+        rt_thread_mdelay(10);
+    }
+    CHECK(received == sizeof(rx) && rx[0] == token + 1);
+    for (int i = 1; i < sizeof(rx); i++)
+    {
+        CHECK(rx[i] == i - 1);
+    }
+    CHECK(!rt_device_close(port));
+    CHECK(!rt_device_open(port, RT_DEVICE_OFLAG_RDWR | RT_SERIAL_RX_BLOCKING | RT_SERIAL_TX_NON_BLOCKING));
+#else
     CHECK(port && rt_device_open(port, RT_DEVICE_OFLAG_RDWR | RT_DEVICE_FLAG_INT_RX) == RT_EOK);
+#endif
     CHECK(rt_device_write(port, 0, &token, 1) == 1);
     for (int i = 0; i < 100; i++)
     {

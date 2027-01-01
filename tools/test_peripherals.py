@@ -14,21 +14,26 @@ import tempfile
 from test_gpio import BOARDS, copy_board
 
 
-def build(rtt, board, out):
+def build(rtt, board, out, v2):
     copy_board(rtt, board, out)
     shutil.copyfile(Path(__file__).resolve().parents[1] / 'tests/peripherals.c', out / 'applications/main.c')
     kconfig = out / 'Kconfig'
     kconfig.write_text(kconfig.read_text().replace('../../..', str(rtt)).replace('../libraries', 'libraries'))
     config = out / '.config'
     lines = config.read_text()
+    if v2:
+        lines = lines.replace('CONFIG_RT_USING_SERIAL_V1=y', '# CONFIG_RT_USING_SERIAL_V1 is not set')
+        lines = lines.replace('# CONFIG_RT_USING_SERIAL_V2 is not set', 'CONFIG_RT_USING_SERIAL_V2=y')
     for key in [f'BSP_USING_UART{i}' for i in range(1, 8)] + ['RT_USING_ALARM']:
         lines = lines.replace(f'# CONFIG_{key} is not set', f'CONFIG_{key}=y')
     config.write_text(lines + '\nCONFIG_RT_ALARM_STACK_SIZE=2048\nCONFIG_RT_ALARM_PRIORITY=10\n')
     for option in ['--pyconfig-silent', '-j4']:
         subprocess.run(['scons', option], cwd=out, env=dict(os.environ, RTT_ROOT=str(rtt)), check=True)
+    if f'CONFIG_RT_USING_SERIAL_V{2 if v2 else 1}=y' not in config.read_text().splitlines():
+        raise RuntimeError('wrong serial API')
 
 
-def exercise(out, binary, machine):
+def exercise(out, binary, machine, v2):
     cmd = [binary, '-M', machine, '-display', 'none', '-monitor', 'none', '-serial', 'file:console.log', '-qmp', 'stdio',
            '-device', 'loader,file=rtthread.elf,cpu-num=0', '-icount', 'shift=6,sleep=off', '-no-reboot']
     with ExitStack() as stack:
@@ -49,9 +54,21 @@ def exercise(out, binary, machine):
         proc.stdin.flush()
         for index, port in enumerate(ports):
             request = bytes([ord('A') + index * 2])
-            if port.recv(1) != request:
+            if v2:
+                request += bytes(range(192))
+            data = bytearray()
+            while len(data) < len(request):
+                chunk = port.recv(len(request) - len(data))
+                if not chunk:
+                    break
+                data.extend(chunk)
+            if data != request:
                 raise RuntimeError(f'Unexpected UART{index + 1} output')
-            port.sendall(bytes([request[0] + 1]))
+            port.sendall(bytes([request[0] + 1]) + (bytes(range(48)) if v2 else b''))
+            if v2:
+                if port.recv(1) != request[:1]:
+                    raise RuntimeError('reopen TX failed')
+                port.sendall(bytes([request[0] + 1]))
         try:
             proc.wait(timeout=45)
         finally:
@@ -73,6 +90,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         for board, (binary, machine) in BOARDS.items():
-            out = Path(tmp) / board
-            build(args.rtt.resolve(), board, out)
-            exercise(out, args.qemu_dir.resolve() / binary, machine)
+            for v2 in (True, False):
+                out = Path(tmp) / (board + ('-v2' if v2 else '-v1'))
+                build(args.rtt.resolve(), board, out, v2)
+                exercise(out, args.qemu_dir.resolve() / binary, machine, v2)

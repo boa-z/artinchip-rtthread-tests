@@ -1,11 +1,23 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #include <rtdevice.h>
+#include <interrupt.h>
+
+#include <drivers/clock_time.h>
 #include <drivers/mtd_nand.h>
 #include <drivers/dev_audio.h>
 #include "board.h"
 #include "aic_ge.h"
+#include "aic_dma_copy.h"
+#include "aic_cmu_reg.h"
 #include "aic_gpio_reg.h"
+
+#ifdef AIC_SOC_D13X
+#define RAM_PORT 0U
+#else
+#define RAM_PORT 1U
+#endif
+#define DMA_CONFIG(n) aic_read32(0x1000010cUL + (n) * 0x40U)
 
 #define CHECK(expr) do { if (!(expr)) { rt_kprintf("IO FAIL %d %s\n", __LINE__, #expr); return -1; } } while (0)
 
@@ -51,6 +63,110 @@ static int playback(struct rt_mtd_nand_device *nand, int rate)
     return 0;
 }
 
+static int check_dma(void)
+{
+    rt_align(64) static rt_uint8_t src[5][1024];
+    rt_align(64) static rt_uint8_t dst[5][1152];
+    rt_uint32_t tickets[5], extra;
+    CHECK(aic_dma_copy_start(dst, src, 0, &extra) == -RT_EINVAL);
+    CHECK(aic_dma_copy_start(dst[0] + 1, src, 64, &extra) == -RT_EINVAL);
+    CHECK(aic_dma_copy_start(src[0] + 64, src, 128, &extra) == -RT_EINVAL);
+    CHECK(aic_dma_copy_start(dst, src, 65, &extra) == -RT_EINVAL);
+    CHECK(aic_dma_copy_start(dst, (void *)0x10000000UL, 64, &extra) == -RT_EINVAL);
+    for (int i = 0; i < 5; i++)
+    {
+        for (int j = 0; j < sizeof(src[i]); j++)
+        {
+            src[i][j] = i * 11 + j;
+        }
+        rt_memset(dst[i], 0xa5, sizeof(dst[i]));
+        CHECK(!aic_dma_copy_start(dst[i] + 64, src[i], sizeof(src[i]), &tickets[i]));
+    }
+    CHECK(aic_dma_copy_start(dst, src, 64, &extra) == -RT_EBUSY);
+    for (int i = 4; i >= 0; i--)
+    {
+        CHECK(!aic_dma_copy_finish(tickets[i], RT_TICK_PER_SECOND));
+        CHECK((DMA_CONFIG(i + 3) & 0x001f001fU) == ((RAM_PORT << 16) | RAM_PORT));
+        CHECK(!rt_memcmp(src[i], dst[i] + 64, sizeof(src[i])));
+        for (int j = 0; j < 64; j++)
+        {
+            CHECK(dst[i][j] == 0xa5 && dst[i][1088 + j] == 0xa5);
+        }
+    }
+    CHECK(aic_dma_copy_start(dst, src, 64, (rt_uint32_t *)dst) == -RT_EINVAL);
+    /* Withhold the completion IRQ without changing the DMA model. */
+    rt_hw_interrupt_mask(AIC_IRQ_VECTOR(32));
+    CHECK(!aic_dma_copy_start(dst, src, 64, &extra));
+    CHECK(aic_dma_copy_finish(tickets[0], 0) == -RT_EINVAL);
+    rt_err_t ret = aic_dma_copy_finish(extra, 0);
+    rt_hw_interrupt_umask(AIC_IRQ_VECTOR(32));
+    CHECK(ret == -RT_ETIMEOUT);
+    CHECK(!aic_dma_copy_start(dst, src, 64, &extra));
+    CHECK(!aic_dma_copy_finish(extra, RT_TICK_PER_SECOND));
+    CHECK(!rt_memcmp(dst, src, 64));
+    rt_kprintf("GPDMA PASS\n");
+    return 0;
+}
+
+static volatile unsigned int periods;
+static volatile unsigned int events;
+
+static rt_err_t timer_fired(rt_device_t dev, rt_size_t size)
+{
+    periods++;
+    return RT_EOK;
+}
+
+static void event_fired(void *arg)
+{
+    events++;
+}
+
+static int check_timers(void)
+{
+    struct rt_clock_hrtimer event;
+    rt_device_t dev = rt_device_find("timer2");
+    rt_clock_timerval_t delay = { 0, 5000 };
+    rt_clock_timerval_t elapsed;
+    rt_clock_timer_mode_t mode = CLOCK_TIMER_MODE_PERIOD;
+    rt_int32_t hz = 333333;
+    unsigned int stopped;
+
+    CHECK(dev && !rt_device_open(dev, RT_DEVICE_OFLAG_RDWR));
+#ifdef RT_USING_ADC_V2
+    CHECK(aic_pwm_clock_rate() == 100000000U);
+#else
+    CHECK(aic_pwm_clock_rate() == 24000000U);
+#endif
+    CHECK(rt_clock_time_get_event_freq() == 1000000);
+    CHECK(!rt_device_set_rx_indicate(dev, timer_fired));
+    CHECK(rt_device_control(dev, CLOCK_TIMER_CTRL_FREQ_SET, &hz) == -RT_EINVAL);
+    hz = 500000;
+    CHECK(!rt_device_control(dev, CLOCK_TIMER_CTRL_FREQ_SET, &hz));
+    CHECK(rt_device_write(dev, 0, &delay, sizeof(delay)) == sizeof(delay));
+    rt_thread_mdelay(25);
+    CHECK(periods == 1);
+    CHECK(!rt_device_control(dev, CLOCK_TIMER_CTRL_MODE_SET, &mode));
+    CHECK(rt_device_write(dev, 0, &delay, sizeof(delay)) == sizeof(delay));
+    CHECK(rt_device_control(dev, CLOCK_TIMER_CTRL_FREQ_SET, &hz) == -RT_EBUSY);
+    rt_clock_hrtimer_init(&event, "long", RT_TIMER_FLAG_ONE_SHOT, event_fired, RT_NULL);
+    CHECK(!rt_clock_hrtimer_start(&event, rt_clock_time_get_freq() / 10));
+    rt_thread_mdelay(35);
+    CHECK(periods >= 3 && events == 0);
+    CHECK(rt_device_read(dev, 0, &elapsed, sizeof(elapsed)) == sizeof(elapsed));
+    CHECK(elapsed.sec || elapsed.usec > 5000);
+    CHECK(!rt_device_control(dev, CLOCK_TIMER_CTRL_STOP, RT_NULL));
+    stopped = periods;
+    rt_thread_mdelay(100);
+    CHECK(periods == stopped && events == 1);
+    CHECK(!rt_clock_hrtimer_detach(&event));
+    CHECK(!rt_device_close(dev));
+    CHECK(!rt_device_open(dev, RT_DEVICE_OFLAG_RDWR));
+    CHECK(!rt_device_close(dev));
+    rt_kprintf("Clock timer PASS\n");
+    return 0;
+}
+
 int main(void)
 {
     struct rt_i2c_bus_device *bus = rt_i2c_bus_device_find(BSP_GT911_BUS);
@@ -60,10 +176,36 @@ int main(void)
     struct rt_mtd_nand_device *nand = (void *)rt_device_find("nand0");
     rt_device_t sd = RT_NULL;
 
+    CHECK(!check_dma());
     CHECK(bus && touch && rt_i2c_bus_device_find("i2c0"));
     CHECK(rt_i2c_master_recv(bus, 0x61, 0, id, 1) != 1);
     CHECK(!rt_device_control(touch, RT_TOUCH_CTRL_GET_ID, id));
     CHECK(!rt_memcmp(id, "911", 3));
+    rt_uint8_t address[] = { 0x81, 0x40 };
+    struct rt_i2c_msg msgs[] = {
+        { 0x5d, RT_I2C_WR, 2, address },
+        { 0x5d, RT_I2C_RD, 3, id },
+    };
+    rt_uint32_t bus_rates[] = { 400000, 333333, 1000000, 199, 100000 };
+    CHECK(bus->config.usage_freq == 100000);
+    for (int i = 0; i < sizeof(bus_rates) / sizeof(bus_rates[0]); i++)
+    {
+        CHECK(!rt_i2c_control(bus, RT_I2C_CTRL_SET_MAX_HZ, &bus_rates[i]));
+        rt_memset(id, 0, sizeof(id));
+        if (bus_rates[i] == 199)
+        {
+            CHECK(rt_i2c_transfer(bus, msgs, 2) == -RT_EINVAL);
+            continue;
+        }
+        CHECK(rt_i2c_transfer(bus, msgs, 2) == 2 && !rt_memcmp(id, "911", 3));
+        CHECK(bus->config.usage_freq == (bus_rates[i] == 333333 ? 24000000 / 73 :
+                                         bus_rates[i] == 100000 ? 100000 : 400000));
+    }
+    CHECK(rt_i2c_bus_device_find("i2c0")->config.usage_freq == 100000);
+    msgs[1].flags |= RT_I2C_NO_START;
+    CHECK(rt_i2c_transfer(bus, msgs, 2) == -RT_EINVAL);
+    msgs[1].flags = RT_I2C_RD;
+    CHECK(rt_i2c_transfer(bus, msgs, 2) == 2);
     rt_kprintf("GT911 after NACK PASS\n");
 
 #ifdef RT_USING_ADC_V2
@@ -129,6 +271,11 @@ int main(void)
     CHECK(pwm && !rt_pwm_set(pwm, BSP_PWM_CHANNEL, 50000, 12000));
     CHECK(!rt_pwm_enable(pwm, BSP_PWM_CHANNEL));
     CHECK(rt_pwm_set(pwm, BSP_PWM_CHANNEL, 100, 101) != RT_EOK);
+    struct rt_pwm_configuration pwm_cfg = { .channel = BSP_PWM_CHANNEL };
+    CHECK(!rt_device_control(&pwm->parent, PWM_CMD_GET, &pwm_cfg));
+    CHECK(pwm_cfg.period == 50000 && pwm_cfg.pulse == 12000);
+    CHECK(!check_timers());
+    CHECK(aic_read32(0x19240004UL) & (1U << BSP_PWM_CHANNEL));
     CHECK(!rt_pwm_disable(pwm, BSP_PWM_CHANNEL));
     rt_kprintf("PWM PASS\n");
 
@@ -160,9 +307,15 @@ int main(void)
     struct rt_spi_device *flash = (void *)rt_device_find("spi00");
     data[0] = 0x9f;
     CHECK(flash && rt_spi_send(flash, data, 256) == 256);
+#ifdef BSP_SPI_TX_DMA
+    CHECK((DMA_CONFIG(0) & 31U) == RAM_PORT);
+#endif
     CHECK(!rt_mtd_nand_read(nand, 0, data + 1, 2048, RT_NULL, 0));
     for (int i = 1; i <= 2048; i++)
         CHECK(data[i] == 0xff);
+#ifdef BSP_SPI_RX_DMA
+    CHECK(((DMA_CONFIG(0) >> 16) & 31U) == RAM_PORT);
+#endif
     rt_kprintf("NAND PASS\n");
     for (int i = 0; !sd && i < 100; i++)
     {
@@ -190,6 +343,7 @@ int main(void)
     {
         CHECK(!playback(nand, rates[i]));
     }
+    CHECK((DMA_CONFIG(2) & 31U) == RAM_PORT);
     rt_kprintf("Audio PASS\nIO PASS\n");
     return 0;
 }

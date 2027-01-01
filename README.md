@@ -24,7 +24,7 @@ The D133CCS firmware uses 16 MiB. Run this diagnostic only in QEMU.
 
 ## Native UART, RTC and watchdog regression
 
-Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/f74dbbc5d83be1d04235b77acebd1c995352370b)
+Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/dc8888c6308af984af2e787f39a2e07ef180d383)
 and the same QEMU binaries as the GPIO test. Install SCons and kconfiglib.
 Run on a POSIX host with socket pairs and file descriptor passing.
 
@@ -33,7 +33,10 @@ python3 tools/test_peripherals.py --rtt ../rt-thread-aic-native --qemu-dir ../qe
 ~~~
 
 The runner enables UART1 through UART7 and RTC alarms in temporary BSP copies.
-Seven socket pairs verify separate transmit paths and interrupt-driven replies.
+Both Serial v1 and v2 run on each architecture. Seven socket pairs verify
+separate transmit paths and interrupt-driven replies. The v2 run sends
+193 bytes, receives 49 bytes and reopens each port with the opposite
+blocking modes before another round trip.
 D133 also checks PD2–PD5 and PE0–PE9 function selection. D213 UART2 is tested at the
 controller level only. The RTC test sets a fixed time and expects one alarm.
 The watchdog test checks invalid timeouts, time left, feeding, stopping and
@@ -44,7 +47,7 @@ of host scheduling. Run only in the emulator.
 
 ## Native buses, sensors, storage and graphics
 
-Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/f74dbbc5d83be1d04235b77acebd1c995352370b)
+Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/dc8888c6308af984af2e787f39a2e07ef180d383)
 and the ArtInChip QEMU revision above. Run from this repository with SCons,
 the RISC-V toolchain and RT-Thread Kconfig dependencies available.
 
@@ -63,6 +66,17 @@ the order of the two thermal samples. Another D133 run checks I²C1 and
 UART3–7 registration with GPAI off and SPI in FIFO mode. Expect five
 `IO PASS` markers on the stock model and three with `--can`, which
 runs only the v1 variants. These are simulator tests only.
+
+The same tests check I²C speed ceilings, repeated START, rejected messages
+and recovery. PWM1 drives a 100 ms high-resolution event across the 16-bit
+counter limit. PWM2 runs one-shot and periodic callbacks alongside the
+backlight. ADC v2 test copies initialize PLL_INT1 to 1.2 GHz before the BSP
+clock setup. The other copies retain the 24 MHz oscillator bypass.
+
+Five simultaneous memory-copy tickets exercise DMA pool exhaustion,
+out-of-order collection, guard bytes, stale tickets and recovery after a
+masked completion IRQ. The tests inspect DMA configuration registers
+because QEMU accepts both RAM port numbers on either architecture.
 
 ### Optional CAN loopback
 
@@ -128,10 +142,10 @@ and CAN fixture binaries. All jobs are read-only and use disposable media.
 Run `python3 tools/test_dist.py --rtt ../rt-thread-aic-native` in the same
 toolchain environment. It exports both boards with `scons --dist`, removes
 the external RTT_ROOT from the build environment and compiles the exported
-projects. The default, minimal, legacy device API with ADC v2, combined
+projects. The default, minimal, legacy device API with ADC v2, timer and memory DMA without SPI or audio, combined
 peripheral and conflicting pin profiles each start from the original
 configuration. A requested feature silently disabled by Kconfig fails the
-test unless the profile explicitly expects that exclusion. These ten builds
+test unless the profile explicitly expects that exclusion. These twelve builds
 check configuration and linking only.
 
 ## Board-tested release images
