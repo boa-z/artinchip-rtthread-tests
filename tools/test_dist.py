@@ -32,6 +32,10 @@ def profiles(d133):
     yield 'timer and memory DMA only', {'BSP_USING_CLOCK_TIMER', 'BSP_USING_DMA_MEMCPY'}, {
         'BSP_USING_PWM', 'BSP_USING_AUDIO', 'BSP_USING_SPI0', 'BSP_SPI_RX_DMA', 'BSP_SPI_TX_DMA',
     }, set()
+    yield 'UART DMA only', {'RT_USING_SERIAL_V2', 'BSP_USING_UART1', 'BSP_UART_DMA'}, {
+        'RT_USING_SERIAL_V1', 'RT_USING_DEVICE_OPS', 'BSP_USING_DMA_MEMCPY', 'BSP_USING_AUDIO',
+        'BSP_SPI_RX_DMA', 'BSP_SPI_TX_DMA',
+    }, set()
     yield 'combined', full, set(), set()
     # Request both owners and check which one Kconfig actually selects.
     conflicts = {'RT_USING_LWIP', 'BSP_USING_GMAC0', 'BSP_USING_UART5', 'BSP_USING_GPAI'}

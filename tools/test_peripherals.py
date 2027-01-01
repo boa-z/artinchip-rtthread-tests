@@ -14,7 +14,7 @@ import tempfile
 from test_gpio import BOARDS, copy_board
 
 
-def build(rtt, board, out, v2):
+def build(rtt, board, out, v2, dma):
     copy_board(rtt, board, out)
     shutil.copyfile(Path(__file__).resolve().parents[1] / 'tests/peripherals.c', out / 'applications/main.c')
     kconfig = out / 'Kconfig'
@@ -24,16 +24,20 @@ def build(rtt, board, out, v2):
     if v2:
         lines = lines.replace('CONFIG_RT_USING_SERIAL_V1=y', '# CONFIG_RT_USING_SERIAL_V1 is not set')
         lines = lines.replace('# CONFIG_RT_USING_SERIAL_V2 is not set', 'CONFIG_RT_USING_SERIAL_V2=y')
+    if dma:
+        lines += '\nCONFIG_BSP_UART_DMA=y\nCONFIG_BSP_USING_DMA_MEMCPY=y\n'
     for key in [f'BSP_USING_UART{i}' for i in range(1, 8)] + ['RT_USING_ALARM']:
         lines = lines.replace(f'# CONFIG_{key} is not set', f'CONFIG_{key}=y')
     config.write_text(lines + '\nCONFIG_RT_ALARM_STACK_SIZE=2048\nCONFIG_RT_ALARM_PRIORITY=10\n')
     for option in ['--pyconfig-silent', '-j4']:
         subprocess.run(['scons', option], cwd=out, env=dict(os.environ, RTT_ROOT=str(rtt)), check=True)
+    if dma and 'CONFIG_BSP_UART_DMA=y' not in config.read_text().splitlines():
+        raise RuntimeError('UART DMA disabled')
     if f'CONFIG_RT_USING_SERIAL_V{2 if v2 else 1}=y' not in config.read_text().splitlines():
         raise RuntimeError('wrong serial API')
 
 
-def exercise(out, binary, machine, v2):
+def exercise(out, binary, machine, v2, dma):
     cmd = [binary, '-M', machine, '-display', 'none', '-monitor', 'none', '-serial', 'file:console.log', '-qmp', 'stdio',
            '-device', 'loader,file=rtthread.elf,cpu-num=0', '-icount', 'shift=6,sleep=off', '-no-reboot']
     with ExitStack() as stack:
@@ -52,10 +56,11 @@ def exercise(out, binary, machine, v2):
         stack.callback(proc.kill)
         proc.stdin.write(b'{"execute":"qmp_capabilities"}\n')
         proc.stdin.flush()
-        for index, port in enumerate(ports):
+        for index in list(range(len(ports))) + ([0] * 4 if dma else []):
+            port = ports[index]
             request = bytes([ord('A') + index * 2])
             if v2:
-                request += bytes(range(192))
+                request += bytes(range(192)) + request
             data = bytearray()
             while len(data) < len(request):
                 chunk = port.recv(len(request) - len(data))
@@ -90,7 +95,13 @@ if __name__ == '__main__':
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         for board, (binary, machine) in BOARDS.items():
-            for v2 in (True, False):
-                out = Path(tmp) / (board + ('-v2' if v2 else '-v1'))
-                build(args.rtt.resolve(), board, out, v2)
-                exercise(out, args.qemu_dir.resolve() / binary, machine, v2)
+            for v2, dma in ((True, True), (True, False), (False, False)):
+                suffix = '-dma' if dma else '-v2' if v2 else '-v1'
+                out = Path(tmp) / (board + suffix)
+                build(args.rtt.resolve(), board, out, v2, dma)
+                try:
+                    exercise(out, args.qemu_dir.resolve() / binary, machine, v2, dma)
+                except Exception:
+                    if (out / 'console.log').exists():
+                        print((out / 'console.log').read_text(errors='replace'))
+                    raise

@@ -24,7 +24,7 @@ The D133CCS firmware uses 16 MiB. Run this diagnostic only in QEMU.
 
 ## Native UART, RTC and watchdog regression
 
-Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/dc8888c6308af984af2e787f39a2e07ef180d383)
+Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/2bccb1491bb8804d2c5b17fe90bf193366e658cd)
 and the same QEMU binaries as the GPIO test. Install SCons and kconfiglib.
 Run on a POSIX host with socket pairs and file descriptor passing.
 
@@ -33,10 +33,15 @@ python3 tools/test_peripherals.py --rtt ../rt-thread-aic-native --qemu-dir ../qe
 ~~~
 
 The runner enables UART1 through UART7 and RTC alarms in temporary BSP copies.
-Both Serial v1 and v2 run on each architecture. Seven socket pairs verify
+Each architecture runs Serial v1, v2 with interrupts and v2 with BSP_UART_DMA. Seven socket pairs verify
 separate transmit paths and interrupt-driven replies. The v2 run sends
 193 bytes, receives 49 bytes and reopens each port with the opposite
-blocking modes before another round trip.
+blocking modes before another round trip. In the DMA profile the guest
+checks the request ports and descriptor counts, then repeats UART1 with
+five outstanding memory copies, after releasing the channels, with the
+DMA interrupt masked and after restoring it. The host waits for a one-byte
+marker before replying. The guest masks the UART interrupt until the
+49-byte burst has accumulated in the emulated FIFO.
 D133 also checks PD2–PD5 and PE0–PE9 function selection. D213 UART2 is tested at the
 controller level only. The RTC test sets a fixed time and expects one alarm.
 The watchdog test checks invalid timeouts, time left, feeding, stopping and
@@ -47,7 +52,7 @@ of host scheduling. Run only in the emulator.
 
 ## Native buses, sensors, storage and graphics
 
-Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/dc8888c6308af984af2e787f39a2e07ef180d383)
+Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/2bccb1491bb8804d2c5b17fe90bf193366e658cd)
 and the ArtInChip QEMU revision above. Run from this repository with SCons,
 the RISC-V toolchain and RT-Thread Kconfig dependencies available.
 
@@ -142,10 +147,10 @@ and CAN fixture binaries. All jobs are read-only and use disposable media.
 Run `python3 tools/test_dist.py --rtt ../rt-thread-aic-native` in the same
 toolchain environment. It exports both boards with `scons --dist`, removes
 the external RTT_ROOT from the build environment and compiles the exported
-projects. The default, minimal, legacy device API with ADC v2, timer and memory DMA without SPI or audio, combined
+projects. The default, minimal, legacy device API with ADC v2, timer and memory DMA without SPI or audio, UART DMA with the legacy device API, combined
 peripheral and conflicting pin profiles each start from the original
 configuration. A requested feature silently disabled by Kconfig fails the
-test unless the profile explicitly expects that exclusion. These twelve builds
+test unless the profile explicitly expects that exclusion. These fourteen builds
 check configuration and linking only.
 
 ## Board-tested release images
