@@ -5,6 +5,11 @@
 #include <aic_soc.h>
 #include <aic_gpio_reg.h>
 
+#ifdef RT_USING_DM
+#include <drivers/core/power.h>
+#include <drivers/pic.h>
+#endif
+
 #ifdef BSP_UART_DMA
 #include <interrupt.h>
 #include "aic_uart_reg.h"
@@ -175,6 +180,30 @@ int main(void)
     rt_uint32_t seconds = 0;
     rt_uint32_t left;
     rt_alarm_t alarm;
+
+#ifdef RT_USING_DM
+#ifdef AIC_SOC_D13X
+    const char *compatible = "thead,e907-clic";
+    const int first = 0;
+#else
+    const char *compatible = "sifive,plic-1.0.0";
+    const int first = 1;
+#endif
+    struct rt_ofw_node *node = rt_ofw_find_node_by_compatible(RT_NULL, compatible);
+    CHECK(node != RT_NULL);
+    struct rt_pic *pic = rt_pic_dynamic_cast(rt_ofw_data(node));
+    rt_ofw_node_put(node);
+    CHECK(pic && pic->irq_nr > 90 - first);
+    CHECK(AIC_IRQ_VECTOR(first - 1) == -RT_EINVAL);
+    CHECK(AIC_IRQ_VECTOR(first + pic->irq_nr) == -RT_EINVAL);
+    for (int i = 0; i < pic->irq_nr; i++)
+    {
+        struct rt_pic_irq *irq = rt_pic_find_pirq(pic, AIC_IRQ_VECTOR(first + i));
+        CHECK(irq && irq->hwirq == first + i);
+    }
+    CHECK(rt_dm_machine_reset == aic_machine_reset);
+    rt_kprintf("PIC PASS %s\n", compatible);
+#endif
 
 #ifdef AIC_SOC_D13X
     for (int pin = 2; pin <= 5; pin++)

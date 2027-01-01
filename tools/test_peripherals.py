@@ -14,7 +14,7 @@ import tempfile
 from test_gpio import BOARDS, copy_board
 
 
-def build(rtt, board, out, v2, dma):
+def build(rtt, board, out, v2, dma, pic):
     copy_board(rtt, board, out)
     shutil.copyfile(Path(__file__).resolve().parents[1] / 'tests/peripherals.c', out / 'applications/main.c')
     kconfig = out / 'Kconfig'
@@ -24,6 +24,8 @@ def build(rtt, board, out, v2, dma):
     if v2:
         lines = lines.replace('CONFIG_RT_USING_SERIAL_V1=y', '# CONFIG_RT_USING_SERIAL_V1 is not set')
         lines = lines.replace('# CONFIG_RT_USING_SERIAL_V2 is not set', 'CONFIG_RT_USING_SERIAL_V2=y')
+    if pic:
+        lines = lines.replace('# CONFIG_RT_USING_DM is not set', 'CONFIG_RT_USING_DM=y')
     if dma:
         lines += '\nCONFIG_BSP_UART_DMA=y\nCONFIG_BSP_USING_DMA_MEMCPY=y\n'
     for key in [f'BSP_USING_UART{i}' for i in range(1, 8)] + ['RT_USING_ALARM']:
@@ -31,6 +33,8 @@ def build(rtt, board, out, v2, dma):
     config.write_text(lines + '\nCONFIG_RT_ALARM_STACK_SIZE=2048\nCONFIG_RT_ALARM_PRIORITY=10\n')
     for option in ['--pyconfig-silent', '-j4']:
         subprocess.run(['scons', option], cwd=out, env=dict(os.environ, RTT_ROOT=str(rtt)), check=True)
+    if pic != ("CONFIG_RT_USING_DM=y" in config.read_text().splitlines()):
+        raise RuntimeError("wrong interrupt controller configuration")
     if dma and 'CONFIG_BSP_UART_DMA=y' not in config.read_text().splitlines():
         raise RuntimeError('UART DMA disabled')
     if f'CONFIG_RT_USING_SERIAL_V{2 if v2 else 1}=y' not in config.read_text().splitlines():
@@ -95,10 +99,11 @@ if __name__ == '__main__':
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         for board, (binary, machine) in BOARDS.items():
-            for v2, dma in ((True, True), (True, False), (False, False)):
-                suffix = '-dma' if dma else '-v2' if v2 else '-v1'
+            for v2, dma, pic in ((True, True, True), (True, True, False),
+                                 (True, False, False), (False, False, False)):
+                suffix = '-pic-dma' if pic else '-dma' if dma else '-v2' if v2 else '-v1'
                 out = Path(tmp) / (board + suffix)
-                build(args.rtt.resolve(), board, out, v2, dma)
+                build(args.rtt.resolve(), board, out, v2, dma, pic)
                 try:
                     exercise(out, args.qemu_dir.resolve() / binary, machine, v2, dma)
                 except Exception:

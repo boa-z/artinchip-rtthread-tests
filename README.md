@@ -24,7 +24,7 @@ The D133CCS firmware uses 16 MiB. Run this diagnostic only in QEMU.
 
 ## Native UART, RTC and watchdog regression
 
-Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/51aeedccf201039de20ef489ea03e49bc3d7779b)
+Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/4aa18ca0eeb6ab9402bd0ed46474fa50b043e2ac)
 and the same QEMU binaries as the GPIO test. Install SCons and kconfiglib.
 Run on a POSIX host with socket pairs and file descriptor passing.
 
@@ -33,7 +33,10 @@ python3 tools/test_peripherals.py --rtt ../rt-thread-aic-native --qemu-dir ../qe
 ~~~
 
 The runner enables UART1 through UART7 and RTC alarms in temporary BSP copies.
-Each architecture runs Serial v1, v2 with interrupts and v2 with BSP_UART_DMA. Seven socket pairs verify
+Install the device tree compiler (dtc) for the DM builds. Each architecture runs
+Serial v1, v2 with interrupts and v2 with BSP_UART_DMA. A fourth run enables
+RT_USING_DM with UART DMA, checks the CLIC or PLIC mapping and reset hook,
+then repeats the peripheral checks. Seven socket pairs verify
 separate transmit paths and interrupt-driven replies. The v2 run sends
 193 bytes, receives 49 bytes and reopens each port with the opposite
 blocking modes before another round trip. In the DMA profile the guest
@@ -55,7 +58,7 @@ of host scheduling. Run only in the emulator.
 
 ## Native buses, sensors, storage and graphics
 
-Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/51aeedccf201039de20ef489ea03e49bc3d7779b)
+Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/4aa18ca0eeb6ab9402bd0ed46474fa50b043e2ac)
 and the ArtInChip QEMU revision above. Run from this repository with SCons,
 the RISC-V toolchain and RT-Thread Kconfig dependencies available.
 
@@ -163,7 +166,7 @@ Run `python3 tools/test_dist.py --rtt ../rt-thread-aic-native` in the same
 toolchain environment. It exports both boards with `scons --dist`, removes
 the external RTT_ROOT from the build environment and compiles the exported
 projects. The default, minimal, legacy device API with ADC v2, timer and memory DMA without SPI or audio, UART DMA with the legacy device API, combined
-peripheral and conflicting pin profiles each start from the original
+peripheral (with and without RT_USING_DM) and conflicting pin profiles each start from the original
 configuration. A requested feature silently disabled by Kconfig fails the
 test unless the profile explicitly expects that exclusion. These fourteen builds
 check configuration and linking only.

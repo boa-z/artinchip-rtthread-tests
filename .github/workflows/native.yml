@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
 env:
-  RTT_REV: 51aeedccf201039de20ef489ea03e49bc3d7779b
+  RTT_REV: 4aa18ca0eeb6ab9402bd0ed46474fa50b043e2ac
   QEMU_REV: 5e32fea553fc3238d47662a4ba4038d98aaa17d3
 
 jobs:
@@ -40,7 +40,7 @@ jobs:
       - name: Prepare toolchain
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y ninja-build libglib2.0-dev libfdt-dev libpixman-1-dev
+          sudo apt-get install -y ninja-build libglib2.0-dev libfdt-dev device-tree-compiler libpixman-1-dev
           toolchain=riscv64-unknown-elf-toolchain-10.2.0-2020.12.8-x86_64-linux-ubuntu14
           curl -fLsS --retry 4 -o "$RUNNER_TEMP/gcc.tar.gz" \
             "https://github.com/RT-Thread/toolchains-ci/releases/download/v1.4/$toolchain.tar.gz"
