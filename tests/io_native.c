@@ -400,6 +400,15 @@ int main(void)
     rt_kprintf("CAN PASS\n");
 
 #endif
+#ifdef RT_USING_DM
+    struct rt_ofw_node *spi0 = rt_ofw_get_alias_node("spi", 0);
+    CHECK(spi0 && spi0->dev && spi0->dev == rt_device_find("spi0"));
+#ifdef BSP_USING_SPI1
+    struct rt_ofw_node *spi1 = rt_ofw_get_alias_node("spi", 1);
+    CHECK(spi1 && spi1 != spi0 && spi1->dev && spi1->dev == rt_device_find("spi1"));
+#endif
+    rt_kprintf("SPI OFW PASS\n");
+#endif
     CHECK(nand && rt_mtd_nand_read_id(nand) == 0xefaa21);
     /* READ ID with extra dummy clocks exercises transmit DMA without WREN. */
     struct rt_spi_device *flash = (void *)rt_device_find("spi00");

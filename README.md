@@ -24,7 +24,7 @@ The D133CCS firmware uses 16 MiB. Run this diagnostic only in QEMU.
 
 ## Native UART, RTC and watchdog regression
 
-Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/4aa18ca0eeb6ab9402bd0ed46474fa50b043e2ac)
+Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/b76103e9923e153021b5298d33426d073109d7bd)
 and the same QEMU binaries as the GPIO test. Install SCons and kconfiglib.
 Run on a POSIX host with socket pairs and file descriptor passing.
 
@@ -58,7 +58,7 @@ of host scheduling. Run only in the emulator.
 
 ## Native buses, sensors, storage and graphics
 
-Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/4aa18ca0eeb6ab9402bd0ed46474fa50b043e2ac)
+Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/b76103e9923e153021b5298d33426d073109d7bd)
 and the ArtInChip QEMU revision above. Run from this repository with SCons,
 the RISC-V toolchain and RT-Thread Kconfig dependencies available.
 
@@ -71,7 +71,9 @@ and a patterned 64 MiB SD image. Each application verifies GT911 ID after
 an I²C NACK, both raw THS channels, PWM configuration and bounds, SPI
 transmit using READ ID, NAND page reads, unaligned multi-sector SD reads
 with guard bytes, and RGB565 fill, copy and stride overflow rejection.
-Both boards run GPAI and SPI DMA with ADC v1 and ADC v2. The v2 tests
+Both boards run GPAI and SPI DMA with ADC v1 and ADC v2. An additional
+DM run checks SPI aliases, NAND and SD access without DFS, including SPI1
+registration on D213. The v2 tests
 check invalid masks, a short buffer, 16 successive GPAI conversions and
 the order of the two thermal samples. Another D133 run checks I²C1 and
 UART3–7 registration with GPAI off and SPI in FIFO mode. Expect five

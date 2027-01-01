@@ -26,7 +26,7 @@ def check_cache_hooks(out):
         raise RuntimeError(f'Missing BSP cache hooks: {sorted(missing)}')
 
 
-def run_board(rtt, board, qemu, machine, out, can, alternate=False, adc_v2=False):
+def run_board(rtt, board, qemu, machine, out, can, alternate=False, adc_v2=False, dm=False):
     copy_board(rtt, board, out)
     shutil.copyfile(Path(__file__).resolve().parents[1] / 'tests/io_native.c', out / 'applications/main.c')
     kconfig = out / 'Kconfig'
@@ -41,6 +41,10 @@ def run_board(rtt, board, qemu, machine, out, can, alternate=False, adc_v2=False
         buses.append('I2C1')
         buses.extend(f'UART{i}' for i in range(3, 8))
     keys = ['BSP_USING_' + name for name in buses]
+    if dm:
+        keys.append('RT_USING_DM')
+        if board.startswith('d213'):
+            keys.append('BSP_USING_SPI1')
     if adc_v2:
         keys.append('RT_USING_ADC_V2')
         # PLL_FRA0 just above 1.2 GHz needs divisors 25 and 13.
@@ -100,6 +104,8 @@ if __name__ == '__main__':
             qemu = args.qemu_dir.resolve() / binary
             run_board(args.rtt.resolve(), board, qemu, machine, Path(tmp) / board, args.can)
             if not args.can:
+                run_board(args.rtt.resolve(), board, qemu, machine, Path(tmp) / (board + '-dm'),
+                          False, dm=True)
                 run_board(args.rtt.resolve(), board, qemu, machine, Path(tmp) / (board + '-v2'),
                           False, adc_v2=True)
             if board.startswith('d133'):
