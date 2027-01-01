@@ -76,7 +76,9 @@ def run_board(rtt, board, qemu, machine, out):
     env = dict(os.environ, RTT_ROOT=str(rtt))
     configure(out, env, keys)
     selected = set(config.read_text().splitlines())
-    missing = [key for key in keys + ['RT_TOUCH_PIN_IRQ'] if f'CONFIG_{key}=y' not in selected]
+    missing = [key for key in keys + ['RT_USING_TOUCH'] if f'CONFIG_{key}=y' not in selected]
+    if 'CONFIG_RT_TOUCH_PIN_IRQ=y' in selected:
+        raise RuntimeError('BSP GT911 must not force pin IRQ handling on unrelated touch devices')
     if missing:
         raise RuntimeError(f'Missing options {missing}')
     dts = out / 'board/rtthread.dts'
@@ -149,9 +151,19 @@ def run_board(rtt, board, qemu, machine, out):
     exercise(out, qemu, machine, b'ready static')
     print(board, 'GT911 static PASS', flush=True)
 
+    # Other touch devices may enable the framework pin IRQ option. The BSP
+    # must still handle its own line with the legacy device API.
+    configure(out, env, keys + ['RT_TOUCH_PIN_IRQ'], disabled=['RT_USING_DEVICE_OPS'])
+    selected = set(config.read_text().splitlines())
+    if 'CONFIG_RT_TOUCH_PIN_IRQ=y' not in selected or 'CONFIG_RT_USING_DEVICE_OPS=y' in selected:
+        raise RuntimeError('Expected legacy device API with touch pin IRQ enabled')
+    subprocess.run(['scons', '-j4'], cwd=out, env=env, check=True)
+    exercise(out, qemu, machine, b'ready 5d 100000 100000 i2c0=1')
+    print(board, 'GT911 legacy API with pin IRQ PASS', flush=True)
+
     # Enable the generic Goodix driver on the same bus. Request both drivers
     # so that Kconfig has to enforce single ownership of the panel.
-    keys += ['RT_USING_INPUT', 'RT_INPUT_TOUCHSCREEN', 'RT_INPUT_TOUCHSCREEN_GOODIX',
+    keys += ['RT_USING_DEVICE_OPS', 'RT_USING_INPUT', 'RT_INPUT_TOUCHSCREEN', 'RT_INPUT_TOUCHSCREEN_GOODIX',
              'RT_USING_REGULATOR']
     # Exercise the touch bridge with and without generic pin IRQ support.
     if port == 3:

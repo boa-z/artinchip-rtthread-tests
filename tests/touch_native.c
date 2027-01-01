@@ -34,14 +34,14 @@ static int read_event(rt_device_t touch, int event, int id, int x, int y)
 static struct rt_semaphore data_ready;
 static volatile int irq_error;
 static volatile int notifications;
+static rt_uint32_t irq_bit;
 
 static rt_err_t touch_ready(rt_device_t dev, rt_size_t size)
 {
-    rt_touch_t touch = (rt_touch_t)dev;
-
-    /* The framework must mask level IRQs before delivering the notification. */
+    /* The panel must mask level IRQs before delivering the notification. */
     if (!rt_interrupt_get_nest() || size != 1 ||
-        (!touch->config.irq_level && rt_device_control(dev, RT_TOUCH_CTRL_DISABLE_INT, RT_NULL)))
+        (GT911_MODE >= 2 ? !!(aic_read32(AIC_GPIO_BASE + AIC_GPIO_IRQ_EN_OFFSET) & irq_bit)
+                         : rt_device_control(dev, RT_TOUCH_CTRL_DISABLE_INT, RT_NULL)))
     {
         irq_error = 1;
     }
@@ -57,47 +57,49 @@ static void busy(void *arg)
 static int check_interrupts(rt_device_t touch)
 {
     const rt_uint16_t flags = RT_DEVICE_OFLAG_RDONLY | RT_DEVICE_FLAG_INT_RX;
-    rt_touch_t panel = (rt_touch_t)touch;
-    rt_bool_t level = panel->config.irq_level;
+    const rt_bool_t level = GT911_MODE >= 2;
     rt_base_t irq = rt_pin_get(BSP_GT911_INT);
-    rt_uint32_t bit;
     rt_ubase_t enable = AIC_GPIO_BASE + AIC_GPIO_IRQ_EN_OFFSET;
     struct rt_touch_data point;
 
     CHECK(irq >= 0 && irq < 32);
-    bit = 1U << irq;
+    irq_bit = 1U << irq;
     CHECK(touch->flag & RT_DEVICE_FLAG_INT_RX);
-    CHECK(panel->config.irq_pin.pin == irq);
-    CHECK(level == (GT911_MODE >= 2));
-    CHECK(!(aic_read32(enable) & bit));
+    CHECK(touch->type == RT_Device_Class_Touch);
+    CHECK(!(aic_read32(enable) & irq_bit));
+    if (level)
+    {
+        /* A level arriving before the callback is set would stay masked. */
+        CHECK(rt_device_open(touch, flags) == -RT_EINVAL);
+        CHECK(!touch->ref_count && !(aic_read32(enable) & irq_bit));
+    }
+    CHECK(!rt_sem_init(&data_ready, "touch", 0, RT_IPC_FLAG_FIFO));
+    CHECK(!rt_device_set_rx_indicate(touch, touch_ready));
     CHECK(!rt_pin_attach_irq(irq, PIN_IRQ_MODE_FALLING, busy, RT_NULL));
     CHECK(rt_device_open(touch, flags) == -RT_EBUSY);
-    CHECK(!touch->ref_count && !(aic_read32(enable) & bit));
+    CHECK(!touch->ref_count && !(aic_read32(enable) & irq_bit));
     CHECK(!rt_pin_irq_enable(irq, PIN_IRQ_ENABLE));
     CHECK(!rt_device_open(touch, RT_DEVICE_OFLAG_RDONLY));
     CHECK(rt_device_control(touch, RT_TOUCH_CTRL_DISABLE_INT, RT_NULL) < 0);
     CHECK(!rt_device_close(touch));
-    CHECK(aic_read32(enable) & bit);
+    CHECK(aic_read32(enable) & irq_bit);
     CHECK(!rt_pin_detach_irq(irq));
 
-    CHECK(!rt_sem_init(&data_ready, "touch", 0, RT_IPC_FLAG_FIFO));
-    CHECK(!rt_device_set_rx_indicate(touch, touch_ready));
     for (int pass = 0; pass < 3; pass++)
     {
         /* On the last open, test level delivery with a report already pending
          * at unmask. The model holds INT active until the status write. */
-        panel->config.irq_level = level || pass == 2;
         CHECK(!rt_device_open(touch, flags));
-        CHECK(pass == 2 || check_trigger(irq));
-        CHECK(aic_read32(enable) & bit);
-        if (pass == 2)
+        CHECK(check_trigger(irq));
+        CHECK(aic_read32(enable) & irq_bit);
+        if (level && pass == 2)
         {
             CHECK(!rt_device_control(touch, RT_TOUCH_CTRL_DISABLE_INT, RT_NULL));
         }
         rt_kprintf("TOUCH IRQ %d ready\n", pass);
-        if (pass == 2)
+        if (level && pass == 2)
         {
-            int active = panel->config.irq_pin.mode == PIN_MODE_INPUT_PULLUP ? PIN_LOW : PIN_HIGH;
+            int active = GT911_MODE == 2 ? PIN_LOW : PIN_HIGH;
 
             for (int i = 0; i < 1000 && rt_pin_read(irq) != active; i++)
             {
@@ -115,7 +117,7 @@ static int check_interrupts(rt_device_t touch)
             /* No polling fallback. Only the ISR may wake this thread. */
             CHECK(!rt_sem_take(&data_ready, 3 * RT_TICK_PER_SECOND));
             CHECK(!irq_error && notifications == 3 * pass + i + 1);
-            CHECK(!(aic_read32(enable) & bit));
+            CHECK(!(aic_read32(enable) & irq_bit));
             CHECK(rt_device_read(touch, 0, &point, 0) == 0);
             CHECK(rt_device_read(touch, 0, &point, 1) == 1);
             CHECK(point.event == events[i] && point.track_id == 2);
@@ -123,10 +125,9 @@ static int check_interrupts(rt_device_t touch)
             CHECK(!rt_device_control(touch, RT_TOUCH_CTRL_ENABLE_INT, RT_NULL));
         }
         CHECK(!rt_device_close(touch));
-        CHECK(!(aic_read32(enable) & bit));
+        CHECK(!(aic_read32(enable) & irq_bit));
         CHECK(rt_pin_irq_enable(irq, PIN_IRQ_ENABLE) < 0);
     }
-    panel->config.irq_level = level;
     CHECK(!rt_device_set_rx_indicate(touch, RT_NULL));
     CHECK(!rt_sem_detach(&data_ready));
     return 0;

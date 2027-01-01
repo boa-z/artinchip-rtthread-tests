@@ -6,7 +6,7 @@ The firmware registers 13 RT-Thread utest cases and retains the R10d FinSH comma
 
 ## Native D13x and D21x GPIO regression
 
-Build [the shared GPIO BSP](https://github.com/boa-z/rt-thread/commit/7f377aae648c49a0f279fa28f3a7dfccbcc6e970)
+Build [the shared GPIO BSP](https://github.com/boa-z/rt-thread/commit/d19d710ed17f3ac30eee80b814cf9a42300b05e8)
 with SCons, kconfiglib, dtc and the bare-metal RISC-V toolchain.
 Use [ArtInChip QEMU](https://github.com/boa-z/qemu-artinchip/commit/5e32fea553fc3238d47662a4ba4038d98aaa17d3)
 with both riscv32-softmmu and riscv64-softmmu.
@@ -26,7 +26,7 @@ The D133CCS firmware uses 16 MiB. Run this diagnostic only in QEMU.
 
 ## Native UART, RTC and watchdog regression
 
-Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/7f377aae648c49a0f279fa28f3a7dfccbcc6e970)
+Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/d19d710ed17f3ac30eee80b814cf9a42300b05e8)
 and the same QEMU binaries as the GPIO test. Install SCons and kconfiglib.
 Run on a POSIX host with socket pairs and file descriptor passing.
 
@@ -60,7 +60,7 @@ of host scheduling. Run only in the emulator.
 
 ## Native buses, sensors, storage and graphics
 
-Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/7f377aae648c49a0f279fa28f3a7dfccbcc6e970)
+Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/d19d710ed17f3ac30eee80b814cf9a42300b05e8)
 and the ArtInChip QEMU revision above. Run from this repository with SCons,
 the RISC-V toolchain and RT-Thread Kconfig dependencies available.
 
@@ -109,16 +109,17 @@ segments and tests channel reuse after cancellation.
 ### Device tree I²C and GT911 touch
 
 Run `python3 tools/test_touch.py --rtt ../rt-thread-aic-native --qemu-dir ../qemu/build`.
-Each board runs 30 cases, including 20 BSP device trees and one static build. QMP supplies
+Each board runs 31 cases, including 20 BSP device trees, one static build and
+a legacy device API build with framework pin IRQs enabled. QMP supplies
 two contacts for the polling test. The guest checks coordinates, preserves
 the first finger when the report order changes and verifies both releases.
 
 The interrupt test checks a busy pin and verifies that a polling close leaves
 another handler enabled. It then opens the device three times. Each press,
 move and release must wake a waiting thread from the pin ISR before any I²C
-read. The last open selects level triggering in the test to verify that a
-report arriving while masked is delivered on re-enable. The test also checks
-automatic level masking and IRQ release on close.
+read. For both level triggers, the last open verifies that a report arriving
+while masked is delivered on re-enable. The test also checks automatic masking,
+rejection of a level open without an RX callback and IRQ release on close.
 
 Four additional BSP cases and five generic Goodix cases exercise rising,
 falling, low and high triggers and a failed configuration read. The QEMU
