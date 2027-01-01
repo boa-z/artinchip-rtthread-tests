@@ -17,6 +17,7 @@
 #else
 #define RAM_PORT 1U
 #endif
+#define DMA_PACKAGES(n) aic_read32(0x10000130UL + (n) * 0x40U)
 #define DMA_CONFIG(n) aic_read32(0x1000010cUL + (n) * 0x40U)
 
 #define CHECK(expr) do { if (!(expr)) { rt_kprintf("IO FAIL %d %s\n", __LINE__, #expr); return -1; } } while (0)
@@ -104,6 +105,55 @@ static int check_dma(void)
     CHECK(!aic_dma_copy_start(dst, src, 64, &extra));
     CHECK(!aic_dma_copy_finish(extra, RT_TICK_PER_SECOND));
     CHECK(!rt_memcmp(dst, src, 64));
+    struct aic_dma_copy_segment segments[AIC_DMA_COPY_MAX_SEGMENTS];
+    rt_uint32_t before = DMA_PACKAGES(3);
+    rt_uint32_t ticket = 0x12345678;
+    rt_memset(dst, 0xa5, sizeof(dst));
+    for (int i = 0; i < AIC_DMA_COPY_MAX_SEGMENTS; i++)
+    {
+        segments[i].src = src[4 - i % 5];
+        segments[i].dst = dst[i % 5] + 64 + (i / 5) * 512;
+        segments[i].size = (1 + i % 4) * 64;
+    }
+    CHECK(aic_dma_copyv_start(RT_NULL, 1, &ticket) == -RT_EINVAL);
+    CHECK(aic_dma_copyv_start(segments, 0, &ticket) == -RT_EINVAL);
+    CHECK(aic_dma_copyv_start(segments, AIC_DMA_COPY_MAX_SEGMENTS + 1, &ticket) == -RT_EINVAL);
+    CHECK(aic_dma_copyv_start(segments, 2, (rt_uint32_t *)segments[1].dst) == -RT_EINVAL);
+    struct aic_dma_copy_segment *last = &segments[AIC_DMA_COPY_MAX_SEGMENTS - 1];
+    struct aic_dma_copy_segment saved = *last;
+    last->dst = (rt_uint8_t *)segments[1].dst + 64;
+    CHECK(aic_dma_copyv_start(segments, AIC_DMA_COPY_MAX_SEGMENTS, &ticket) == -RT_EINVAL);
+    last->dst = src[4];
+    CHECK(aic_dma_copyv_start(segments, AIC_DMA_COPY_MAX_SEGMENTS, &ticket) == -RT_EINVAL);
+    *last = saved;
+    last->src = segments[0].dst;
+    CHECK(aic_dma_copyv_start(segments, AIC_DMA_COPY_MAX_SEGMENTS, &ticket) == -RT_EINVAL);
+    *last = saved;
+    last->size--;
+    CHECK(aic_dma_copyv_start(segments, AIC_DMA_COPY_MAX_SEGMENTS, &ticket) == -RT_EINVAL);
+    *last = saved;
+    CHECK(ticket == 0x12345678 && DMA_PACKAGES(3) == before && dst[0][64] == 0xa5);
+
+    rt_hw_interrupt_mask(AIC_IRQ_VECTOR(32));
+    CHECK(!aic_dma_copyv_start(segments, 2, &ticket));
+    CHECK(aic_dma_copy_finish(ticket, 0) == -RT_ETIMEOUT);
+    rt_hw_interrupt_umask(AIC_IRQ_VECTOR(32));
+    CHECK(aic_dma_copy_finish(ticket, 0) == -RT_EINVAL);
+    before = DMA_PACKAGES(3);
+    CHECK(!aic_dma_copyv_start(segments, AIC_DMA_COPY_MAX_SEGMENTS, &ticket));
+    /* CH3 must signal end of chain and address error, never each task. */
+    CHECK((aic_read32(0x10000000UL) & 0xf000U) == 0xc000U);
+    rt_memset(segments, 0, sizeof(segments));
+    CHECK(!aic_dma_copy_finish(ticket, RT_TICK_PER_SECOND));
+    CHECK(DMA_PACKAGES(3) - before == AIC_DMA_COPY_MAX_SEGMENTS);
+    for (int i = 0; i < AIC_DMA_COPY_MAX_SEGMENTS; i++)
+    {
+        rt_uint8_t *out = dst[i % 5] + 64 + (i / 5) * 512;
+        int len = (1 + i % 4) * 64;
+        CHECK(!rt_memcmp(out, src[4 - i % 5], len));
+        CHECK(out[-1] == 0xa5 && out[len] == 0xa5);
+    }
+    rt_kprintf("GPDMA chain PASS\n");
     rt_kprintf("GPDMA PASS\n");
     return 0;
 }

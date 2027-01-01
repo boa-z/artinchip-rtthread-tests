@@ -24,7 +24,7 @@ The D133CCS firmware uses 16 MiB. Run this diagnostic only in QEMU.
 
 ## Native UART, RTC and watchdog regression
 
-Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/fdafdba728d86aae11df55707eb1b01fd7d04438)
+Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/06aae4cdc37bb7ebf01b2636b59c24ecf98f6b14)
 and the same QEMU binaries as the GPIO test. Install SCons and kconfiglib.
 Run on a POSIX host with socket pairs and file descriptor passing.
 
@@ -55,7 +55,7 @@ of host scheduling. Run only in the emulator.
 
 ## Native buses, sensors, storage and graphics
 
-Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/fdafdba728d86aae11df55707eb1b01fd7d04438)
+Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/06aae4cdc37bb7ebf01b2636b59c24ecf98f6b14)
 and the ArtInChip QEMU revision above. Run from this repository with SCons,
 the RISC-V toolchain and RT-Thread Kconfig dependencies available.
 
@@ -85,6 +85,10 @@ Five simultaneous memory-copy tickets exercise DMA pool exhaustion,
 out-of-order collection, guard bytes, stale tickets and recovery after a
 masked completion IRQ. The tests inspect DMA configuration registers
 because QEMU accepts both RAM port numbers on either architecture.
+The finite-chain test submits eight noncontiguous copies with repeated
+sources and mixed lengths, then checks the interrupt mask, completed
+descriptor count, payloads and guard bytes. It also rejects overlapping
+segments and tests channel reuse after cancellation.
 
 ### Optional CAN loopback
 
