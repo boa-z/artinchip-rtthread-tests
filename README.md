@@ -41,7 +41,10 @@ checks the request ports and descriptor counts, then repeats UART1 with
 five outstanding memory copies, after releasing the channels, with the
 DMA interrupt masked and after restoring it. The host waits for a one-byte
 marker before replying. The guest masks the UART interrupt until the
-49-byte burst has accumulated in the emulated FIFO.
+49-byte burst has accumulated in the emulated FIFO. Internal UART1 loopback
+also exercises simultaneous nonblocking RX and TX on two DMA channels.
+One pass closes the port with both completions pending. A second pass
+reopens it and compares the entire loopback payload.
 D133 also checks PD2–PD5 and PE0–PE9 function selection. D213 UART2 is tested at the
 controller level only. The RTC test sets a fixed time and expects one alarm.
 The watchdog test checks invalid timeouts, time left, feeding, stopping and

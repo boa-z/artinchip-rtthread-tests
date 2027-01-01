@@ -123,6 +123,48 @@ static int serial_check(const char *name, char token, int saturated)
     return 0;
 }
 
+#ifdef BSP_UART_DMA
+static int dma_loopback(int cancel)
+{
+    rt_device_t port = rt_device_find("uart1");
+    rt_uint8_t tx[32], rx[32];
+    rt_uint32_t sent = aic_read32(CH3_PACKAGES);
+    rt_uint32_t received = aic_read32(CH3_PACKAGES + 0x40);
+    rt_uint16_t flags = RT_SERIAL_RX_NON_BLOCKING | RT_SERIAL_TX_NON_BLOCKING;
+
+    CHECK(port && !rt_device_open(port, RT_DEVICE_OFLAG_RDWR | flags));
+    for (int i = 0; i < sizeof(tx); i++)
+    {
+        tx[i] = i + 32;
+    }
+    /* UART MCR loopback keeps both completions pending on channels 3 and 4. */
+    aic_write32(AIC_UART_BASE(1) + UART_MCR, 1U << 4);
+    rt_hw_interrupt_mask(AIC_IRQ_VECTOR(32));
+    CHECK(rt_device_write(port, 0, tx, sizeof(tx)) == sizeof(tx));
+    rt_thread_mdelay(10);
+    CHECK(aic_read32(CH3_PACKAGES) == sent + 1);
+    CHECK(aic_read32(CH3_PACKAGES + 0x40) == received + 1);
+    CHECK(aic_read32(CH3_CONFIG + 0x40) == ((RAM_PORT << 16) | 17U | (1U << 8)));
+    if (cancel)
+    {
+        CHECK(!rt_device_close(port));
+        CHECK(!(aic_read32(0x10000000) & 0xff000U));
+        rt_hw_interrupt_umask(AIC_IRQ_VECTOR(32));
+        rt_thread_mdelay(150);
+    }
+    else
+    {
+        rt_hw_interrupt_umask(AIC_IRQ_VECTOR(32));
+        /* A masked PLIC completion may require timeout recovery. */
+        rt_thread_mdelay(150);
+        CHECK(rt_device_read(port, 0, rx, sizeof(rx)) == sizeof(rx));
+        CHECK(!rt_memcmp(tx, rx, sizeof(tx)));
+        CHECK(!rt_device_close(port));
+    }
+    return 0;
+}
+#endif
+
 int main(void)
 {
     rt_device_t rtc = rt_device_find("rtc");
@@ -153,6 +195,9 @@ int main(void)
         CHECK(serial_check(name, 'A' + (i - 1) * 2, 0) == 0);
     }
 #ifdef BSP_UART_DMA
+    CHECK(!dma_loopback(1));
+    CHECK(!dma_loopback(0));
+    rt_kprintf("UART duplex and close PASS\n");
     static rt_align(64) rt_uint8_t src[6][64], dst[6][64];
     rt_uint32_t tickets[5], extra;
     for (int i = 0; i < 5; i++)
