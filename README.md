@@ -24,7 +24,7 @@ The D133CCS firmware uses 16 MiB. Run this diagnostic only in QEMU.
 
 ## Native UART, RTC and watchdog regression
 
-Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/2bccb1491bb8804d2c5b17fe90bf193366e658cd)
+Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/fdafdba728d86aae11df55707eb1b01fd7d04438)
 and the same QEMU binaries as the GPIO test. Install SCons and kconfiglib.
 Run on a POSIX host with socket pairs and file descriptor passing.
 
@@ -52,7 +52,7 @@ of host scheduling. Run only in the emulator.
 
 ## Native buses, sensors, storage and graphics
 
-Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/2bccb1491bb8804d2c5b17fe90bf193366e658cd)
+Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/fdafdba728d86aae11df55707eb1b01fd7d04438)
 and the ArtInChip QEMU revision above. Run from this repository with SCons,
 the RISC-V toolchain and RT-Thread Kconfig dependencies available.
 
