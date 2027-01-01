@@ -46,6 +46,28 @@ def profiles(d133):
         yield 'conflicts', conflicts | {'BSP_USING_SPI1'}, set(), {'BSP_USING_SPI1'}
 
 
+def check_relink(out, env):
+    """A linker script change alone must update the ELF in a standalone build."""
+    script = out / 'link.lds'
+    original = script.read_text()
+    marker = '__dist_relink_test'
+    prefix = os.getenv('RTT_CC_PREFIX') or 'riscv64-unknown-elf-'
+    nm = os.path.join(os.getenv('RTT_EXEC_PATH', ''), prefix + 'nm')
+
+    def rebuild():
+        subprocess.run(['scons', '-j4'], cwd=out, env=env, check=True)
+        return subprocess.check_output([nm, out / 'rtthread.elf'], text=True)
+
+    try:
+        script.write_text(original + f'\n{marker} = 1;\n')
+        if marker not in rebuild():
+            raise RuntimeError('link.lds change did not reach the ELF')
+    finally:
+        script.write_text(original)
+    if marker in rebuild():
+        raise RuntimeError('ELF retained a stale linker symbol')
+
+
 def exercise(rtt, board):
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / board
@@ -68,6 +90,8 @@ def exercise(rtt, board):
             if wrong:
                 raise RuntimeError(f'{board} {name}: unexpected Kconfig selection {sorted(wrong)}')
             subprocess.run(['scons', '-j4'], cwd=out, env=env, check=True)
+            if name == 'device tree and PIC':
+                check_relink(out, env)
             print(board, name, 'dist PASS', flush=True)
 
 
