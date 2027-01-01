@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
 env:
-  RTT_REV: 89982b3028817970dd295882996895ca71377452
+  RTT_REV: ea74018064758be0873ccf9768c81cb12ac899c1
   QEMU_REV: 5e32fea553fc3238d47662a4ba4038d98aaa17d3
 
 jobs:
@@ -76,7 +76,7 @@ jobs:
         id: stock
         run: |
           failed=0
-          for suite in gpio peripherals io gmac usbh lvds; do
+          for suite in gpio peripherals io touch gmac usbh lvds; do
             echo "::group::$suite"
             python3 "tools/test_$suite.py" --rtt rt-thread --qemu-dir emulators/stock || failed=1
             echo "::endgroup::"

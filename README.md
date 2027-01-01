@@ -24,7 +24,7 @@ The D133CCS firmware uses 16 MiB. Run this diagnostic only in QEMU.
 
 ## Native UART, RTC and watchdog regression
 
-Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/89982b3028817970dd295882996895ca71377452)
+Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/ea74018064758be0873ccf9768c81cb12ac899c1)
 and the same QEMU binaries as the GPIO test. Install SCons and kconfiglib.
 Run on a POSIX host with socket pairs and file descriptor passing.
 
@@ -58,7 +58,7 @@ of host scheduling. Run only in the emulator.
 
 ## Native buses, sensors, storage and graphics
 
-Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/89982b3028817970dd295882996895ca71377452)
+Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/ea74018064758be0873ccf9768c81cb12ac899c1)
 and the ArtInChip QEMU revision above. Run from this repository with SCons,
 the RISC-V toolchain and RT-Thread Kconfig dependencies available.
 
@@ -78,7 +78,7 @@ by 12 ms after DMA completion and still requires exactly 5120 frames at
 each sample rate. The v2 tests
 check invalid masks, a short buffer, 16 successive GPAI conversions and
 the order of the two thermal samples. Another D133 run checks I²C1 and
-UART3–7 registration with GPAI off and SPI in FIFO mode. Expect five
+UART3–7 registration with GPAI off and SPI in FIFO mode. Expect seven
 `IO PASS` markers on the stock model and three with `--can`, which
 runs only the v1 variants. These are simulator tests only.
 
@@ -103,6 +103,21 @@ The finite-chain test submits eight noncontiguous copies with repeated
 sources and mixed lengths, then checks the interrupt mask, completed
 descriptor count, payloads and guard bytes. It also rejects overlapping
 segments and tests channel reuse after cancellation.
+
+### Device tree I²C and GT911 touch
+
+Run `python3 tools/test_touch.py --rtt ../rt-thread-aic-native --qemu-dir ../qemu/build`.
+Each board boots seven device trees with the same application. The runner
+checks the platform controller, the I²C client and the polled `touch` device.
+QMP supplies two contacts. The guest checks coordinates, preserves the first
+finger when the report order changes and verifies both releases.
+
+The default panel uses address 0x5d at 100 kHz. A second configuration selects
+0x14 through the reset pins and requests 333333 Hz, giving 328767 Hz. A short
+register range, an inconsistent alias and a 199 Hz limit must each prevent
+I²C0 from registering while the panel bus still works. The remaining boots
+skip a disabled panel and reject missing and oversized address cells. The
+last two copies deliberately trigger device tree compiler warnings.
 
 ### Optional CAN loopback
 
@@ -172,7 +187,7 @@ the external RTT_ROOT from the build environment and compiles the exported
 projects. The default, minimal, legacy device API with ADC v2, timer and memory DMA without SPI or audio, UART DMA with the legacy device API, combined
 peripheral (with and without RT_USING_DM) and conflicting pin profiles each start from the original
 configuration. A requested feature silently disabled by Kconfig fails the
-test unless the profile explicitly expects that exclusion. These fourteen builds
+test unless the profile explicitly expects that exclusion. These sixteen builds
 check configuration and linking only.
 
 ## Board-tested release images
