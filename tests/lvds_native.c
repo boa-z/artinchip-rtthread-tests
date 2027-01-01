@@ -2,6 +2,7 @@
 #include <rtdevice.h>
 #include "board.h"
 #include "aic_ge.h"
+#include "aic_cmu_reg.h"
 
 #define CHECK(expr) do { if (!(expr)) { rt_kprintf("LCD FAIL %d %s\n", __LINE__, #expr); return -1; } } while (0)
 
@@ -25,6 +26,8 @@ int main(void)
     struct rt_device_rect_info rect = { .x = LCD_WIDTH - 1, .y = LCD_HEIGHT - 1, .width = 2, .height = 1 };
     rt_uint16_t *front;
 
+    CHECK((aic_read32(AIC_CMU_BASE + AIC_CMU_DE_REG) & AIC_CMU_MODULE_DIV_MASK) == 4);
+    CHECK((aic_read32(AIC_CMU_BASE + AIC_CMU_GE_REG) & AIC_CMU_MODULE_DIV_MASK) == 4);
     lcd = rt_device_find("lcd");
     CHECK(lcd && !rt_device_control(lcd, RTGRAPHIC_CTRL_GET_INFO, &info));
     CHECK(info.width == LCD_WIDTH && info.height == LCD_HEIGHT);

@@ -24,7 +24,7 @@ The D133CCS firmware uses 16 MiB. Run this diagnostic only in QEMU.
 
 ## Native UART, RTC and watchdog regression
 
-Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/06aae4cdc37bb7ebf01b2636b59c24ecf98f6b14)
+Use the [D133 and D213 peripheral BSP](https://github.com/boa-z/rt-thread/commit/c6fd8605049a3d255217f50396335d1105a47a49)
 and the same QEMU binaries as the GPIO test. Install SCons and kconfiglib.
 Run on a POSIX host with socket pairs and file descriptor passing.
 
@@ -55,7 +55,7 @@ of host scheduling. Run only in the emulator.
 
 ## Native buses, sensors, storage and graphics
 
-Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/06aae4cdc37bb7ebf01b2636b59c24ecf98f6b14)
+Use [the dual-board BSP](https://github.com/boa-z/rt-thread/commit/c6fd8605049a3d255217f50396335d1105a47a49)
 and the ArtInChip QEMU revision above. Run from this repository with SCons,
 the RISC-V toolchain and RT-Thread Kconfig dependencies available.
 
@@ -78,8 +78,11 @@ runs only the v1 variants. These are simulator tests only.
 The same tests check I²C speed ceilings, repeated START, rejected messages
 and recovery. PWM1 drives a 100 ms high-resolution event across the 16-bit
 counter limit. PWM2 runs one-shot and periodic callbacks alongside the
-backlight. ADC v2 test copies initialize PLL_INT1 to 1.2 GHz before the BSP
-clock setup. The other copies retain the 24 MHz oscillator bypass.
+backlight. ADC v2 test copies initialize PLL_INT1 to 1.2 GHz and PLL_FRA0
+just above 1.2 GHz. The tests check QSPI and SDMC divisors of 25 and 13,
+preservation of the fractional setting and rejected divider requests.
+Other I/O copies retain the 24 MHz oscillator bypass. The LVDS tests
+check GE and DE divide a 984 MHz parent by five before comparing frames.
 
 Five simultaneous memory-copy tickets exercise DMA pool exhaustion,
 out-of-order collection, guard bytes, stale tickets and recovery after a
@@ -111,7 +114,8 @@ python3 tools/test_io.py --rtt ../rt-thread-aic-native --qemu-dir ../qemu-can/bu
 
 Run `python3 tools/test_gmac.py --rtt ../rt-thread-aic-native --qemu-dir ../qemu/build`
 on a POSIX host. Each simulated NIC connects only to a local socket pair.
-The test expects twenty distinct ARP replies with the configured MAC,
+The test checks that GMAC rejects the 24 MHz bypass and a 984 MHz parent.
+With a 1.2 GHz parent on D133 and 1.5 GHz on D213 it expects twenty distinct ARP replies with the configured MAC,
 crossing two full RX ring rotations. The same D133 ELF runs on Demo88
 NAND without a PHY (boot must continue) and on D133CBV NOR with RTL8201F.
 D213 uses its standard machine. This does not verify real PHY wiring.

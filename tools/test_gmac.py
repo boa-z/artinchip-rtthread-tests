@@ -10,13 +10,28 @@ import subprocess
 import tempfile
 import time
 
-from test_gpio import BOARDS, copy_board
+from test_gpio import BOARDS, copy_board, set_boot_clocks
 
 
-def build(rtt, board, out):
+def build(rtt, board, out, pll):
     copy_board(rtt, board, out)
     kconfig = out / 'Kconfig'
     kconfig.write_text(kconfig.read_text().replace('../../..', str(rtt)).replace('../libraries', 'libraries'))
+    if pll is not None:
+        set_boot_clocks(out, pll)
+    # The model forwards network traffic even with the wrong divider.
+    (out / 'applications/main.c').write_text("""
+#include <rtthread.h>
+#include "board.h"
+#include "aic_cmu_reg.h"
+
+int main(void)
+{
+    rt_uint32_t reg = aic_read32(AIC_CMU_BASE + AIC_CMU_GMAC0_REG);
+    rt_kprintf("GMAC clock %x\\n", reg);
+    return 0;
+}
+""")
     config = out / '.config'
     settings = {
         'RT_USING_LWIP': 'y', 'RT_USING_LWIP212': 'y', 'RT_USING_NETDEV': 'y',
@@ -66,7 +81,7 @@ def exchange(sock, mac):
             raise RuntimeError(f'Missing ARP reply {i}')
 
 
-def exercise(out, binary, machine, mac=None):
+def exercise(out, binary, machine, mac=None, bad_clock=False):
     cmd = [binary, '-M', machine, '-display', 'none', '-monitor', 'none', '-serial', 'file:console.log',
            '-device', 'loader,file=rtthread.elf,cpu-num=0']
     host, guest = socket.socketpair()
@@ -79,10 +94,20 @@ def exercise(out, binary, machine, mac=None):
             guest.close()
             try:
                 deadline = time.monotonic() + 10
-                while b'msh >' not in log.read_bytes():
+                expected = 0 if bad_clock else (0x3117 if 'd13x' in machine else 0x311d)
+                marker = f'GMAC clock {expected:x}\n'.encode()
+                while True:
+                    console = log.read_bytes().replace(b'\r', b'')
+                    if b'msh >' in console and marker in console:
+                        break
                     if proc.poll() is not None or time.monotonic() > deadline:
-                        raise RuntimeError('Board did not reach MSH')
+                        raise RuntimeError('missing MSH prompt or incorrect GMAC clock')
                     time.sleep(0.05)
+                if bad_clock:
+                    if b'cannot supply RMII clocks' not in log.read_bytes():
+                        raise RuntimeError('invalid RMII parent accepted')
+                    print(machine, 'RMII clock rejection PASS', flush=True)
+                    return
                 if mac:
                     time.sleep(0.6)
                     exchange(host, bytes.fromhex(mac))
@@ -103,7 +128,13 @@ if __name__ == '__main__':
         for board, (binary, machine) in BOARDS.items():
             out = Path(tmp) / board
             qemu = args.qemu_dir.resolve() / binary
-            build(args.rtt.resolve(), board, out)
+            # Reject the oscillator bypass and a non-integral 984 MHz parent.
+            rejected = Path(tmp) / (board + '-bad-clock')
+            d133 = board.startswith('d133')
+            build(args.rtt.resolve(), board, rejected, None if d133 else 0x88152800)
+            exercise(rejected, qemu, machine, bad_clock=True)
+            # 1.2 GHz on D133, 1.5 GHz (24 MHz * 125 / 2) on D213.
+            build(args.rtt.resolve(), board, out, 0x88153100 if d133 else 0x88157c01)
             if board.startswith('d133'):
                 exercise(out, qemu, machine)
                 exercise(out, qemu, 'artinchip-d13x-d133cbv-nor', '02d133123456')

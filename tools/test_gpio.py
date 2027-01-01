@@ -30,6 +30,21 @@ def copy_board(rtt, board, out):
         linker.write_text(script.replace('LENGTH = 0x01000000', 'LENGTH = 0x00800000'))
 
 
+def set_boot_clocks(out, int1, fra0=None, frac=0):
+    """Emulate a loader handoff in a disposable QEMU board copy only."""
+    init = out / 'board/board.c'
+    call = '    aic_clock_init();'
+    source = init.read_text()
+    if source.count(call) != 1:
+        raise RuntimeError('missing board clock handoff')
+    writes = [(4, int1)]
+    if fra0 is not None:
+        writes += [(0x60, frac), (0x20, fra0)]
+    setup = ''.join(f'    aic_write32(AIC_CMU_BASE + {reg:#x}, {value:#x}U);\n'
+                    for reg, value in writes)
+    init.write_text(source.replace(call, setup + call))
+
+
 def run_board(rtt, board, qemu, machine, out):
     copy_board(rtt, board, out)
     shutil.copyfile(Path(__file__).resolve().parents[1] / 'tests/gpio_native.c', out / 'applications/main.c')

@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import time
 
-from test_gpio import BOARDS, copy_board
+from test_gpio import BOARDS, copy_board, set_boot_clocks
 
 
 def run_board(rtt, board, qemu, machine, out, can, alternate=False, adc_v2=False):
@@ -30,13 +30,8 @@ def run_board(rtt, board, qemu, machine, out, can, alternate=False, adc_v2=False
     keys = ['BSP_USING_' + name for name in buses]
     if adc_v2:
         keys.append('RT_USING_ADC_V2')
-        # Set the loader clock in the disposable board copy, after QEMU reset.
-        init = out / 'board/board.c'
-        call = '    aic_clock_init();'
-        if init.read_text().count(call) != 1:
-            raise RuntimeError('missing board clock handoff')
-        init.write_text(init.read_text().replace(
-            call, '    aic_write32(AIC_CMU_BASE + 4, 0x88153100U);\n' + call))
+        # PLL_FRA0 just above 1.2 GHz needs divisors 25 and 13.
+        set_boot_clocks(out, 0x88153100, fra0=0x88153100, frac=0x100001)
     if not alternate:
         keys.extend(['BSP_SPI_RX_DMA', 'BSP_SPI_TX_DMA'])
     lines = config.read_text().splitlines()

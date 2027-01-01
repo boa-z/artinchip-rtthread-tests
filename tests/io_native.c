@@ -64,6 +64,32 @@ static int playback(struct rt_mtd_nand_device *nand, int rate)
     return 0;
 }
 
+static int check_cmu(void)
+{
+    const rt_uint32_t enabled = AIC_CMU_BUS_GATE | AIC_CMU_MODULE_GATE | AIC_CMU_RESET_N;
+    const rt_uint32_t mask = enabled | AIC_CMU_MODULE_DIV_MASK;
+    rt_uint32_t spi = aic_read32(AIC_CMU_BASE + AIC_CMU_QSPI_REG(0));
+    rt_uint32_t sd = aic_read32(AIC_CMU_BASE + AIC_CMU_SDMC1_REG);
+    rt_uint32_t ge = aic_read32(AIC_CMU_BASE + AIC_CMU_GE_REG);
+
+#ifdef RT_USING_ADC_V2
+    CHECK((spi & mask) == (enabled | 24U));
+    CHECK((sd & mask) == (enabled | 12U));
+    CHECK((ge & mask) == (enabled | 5U));
+    CHECK(aic_read32(AIC_CMU_BASE + AIC_CMU_PLL_FRA0_CFG) == 0x100001U);
+#else
+    CHECK((spi & mask) == enabled && (sd & mask) == enabled && (ge & mask) == enabled);
+#endif
+    CHECK(!aic_storage_clock_enable(AIC_CMU_QSPI_REG(0), 0));
+    CHECK(!aic_storage_clock_enable(AIC_CMU_SDMC1_REG, 1));
+    CHECK(!aic_storage_clock_enable(AIC_CMU_GE_REG, 50000000));
+    CHECK(aic_read32(AIC_CMU_BASE + AIC_CMU_QSPI_REG(0)) == spi);
+    CHECK(aic_read32(AIC_CMU_BASE + AIC_CMU_SDMC1_REG) == sd);
+    CHECK(aic_read32(AIC_CMU_BASE + AIC_CMU_GE_REG) == ge);
+    rt_kprintf("CMU dividers PASS\n");
+    return 0;
+}
+
 static int check_dma(void)
 {
     rt_align(64) static rt_uint8_t src[5][1024];
@@ -226,6 +252,7 @@ int main(void)
     struct rt_mtd_nand_device *nand = (void *)rt_device_find("nand0");
     rt_device_t sd = RT_NULL;
 
+    CHECK(!check_cmu());
     CHECK(!check_dma());
     CHECK(bus && touch && rt_i2c_bus_device_find("i2c0"));
     CHECK(rt_i2c_master_recv(bus, 0x61, 0, id, 1) != 1);

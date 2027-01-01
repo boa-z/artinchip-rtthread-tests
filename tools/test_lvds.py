@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import time
 
-from test_gpio import BOARDS, copy_board
+from test_gpio import BOARDS, copy_board, set_boot_clocks
 
 
 def run_board(rtt, board, qemu, machine, out, index):
@@ -20,6 +20,8 @@ def run_board(rtt, board, qemu, machine, out, index):
     shutil.copyfile(Path(__file__).resolve().parents[1] / 'tests/lvds_native.c', out / 'applications/main.c')
     kconfig = out / 'Kconfig'
     kconfig.write_text(kconfig.read_text().replace('../../..', str(rtt)).replace('../libraries', 'libraries'))
+    # A 984 MHz PLL_INT1 needs a divide-by-five GE and DE clock.
+    set_boot_clocks(out, 0x88152800)
     config = out / '.config'
     keys = ['BSP_USING_GE', 'BSP_LCD_DOUBLE_BUFFER', 'BSP_USING_LVDS' + str(index)]
     lines = config.read_text().splitlines()
