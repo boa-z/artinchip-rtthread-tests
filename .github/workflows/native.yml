@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
 env:
-  RTT_REV: 42f15c456cd07f657b2983a94735753642f743ab
+  RTT_REV: 7f377aae648c49a0f279fa28f3a7dfccbcc6e970
   QEMU_REV: 5e32fea553fc3238d47662a4ba4038d98aaa17d3
 
 jobs:

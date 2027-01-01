@@ -22,7 +22,7 @@ def position(slot, value):
     return [contact(slot, 'data', axis, value) for axis in ('x', 'y')]
 
 
-def exercise(out, qemu, machine, expected):
+def exercise(out, qemu, machine, expected, *, generic=False, polling=False):
     host, guest = socket.socketpair()
     with host, guest:
         cmd = [qemu, '-M', machine, '-display', 'none', '-monitor', 'none', '-qmp', 'stdio',
@@ -38,8 +38,11 @@ def exercise(out, qemu, machine, expected):
                     return
                 for events in ([contact(2, 'begin'), *position(2, 8192)],
                                [contact(0, 'begin'), *position(0, 4096), *position(2, 16384)],
-                               [contact(2, 'end')], position(0, 24576), [contact(0, 'end')]):
+                               [contact(2, 'end')], position(0, 32767 if generic else 24576), [contact(0, 'end')]):
                     qmp(proc, 'input-send-event', events=events)
+                if generic or polling:
+                    console(host, b'TOUCH events PASS')
+                    return
                 for attempt in range(3):
                     console(host, f'TOUCH IRQ {attempt} ready'.encode())
                     for events in ([contact(2, 'begin'), *position(2, 8192)],
@@ -50,19 +53,28 @@ def exercise(out, qemu, machine, expected):
                 proc.kill()
 
 
+def configure(out, env, keys, disabled=()):
+    config = out / '.config'
+    requested = set(keys) | set(disabled)
+    lines = [line for line in config.read_text().splitlines()
+             if not any(line.startswith((f'# CONFIG_{key} ', f'CONFIG_{key}=')) for key in requested)]
+    config.write_text('\n'.join(lines + [f'CONFIG_{key}=y' for key in keys]) + '\n')
+    subprocess.run(['scons', '--pyconfig-silent'], cwd=out, env=env, check=True)
+
+
 def run_board(rtt, board, qemu, machine, out):
     copy_board(rtt, board, out)
-    shutil.copyfile(Path(__file__).resolve().parents[1] / 'tests/touch_native.c', out / 'applications/main.c')
+    tests = Path(__file__).resolve().parents[1] / 'tests'
+    main = out / 'applications/main.c'
+    shutil.copyfile(tests / 'touch_native.c', main)
+    shutil.copyfile(tests / 'gt911_fixture.h', main.with_name('gt911_fixture.h'))
     kconfig = out / 'Kconfig'
     kconfig.write_text(kconfig.read_text().replace('../../..', str(rtt)).replace('../libraries', 'libraries'))
     port = 2 if board.startswith('d133') else 3
     keys = ['RT_USING_DM', 'BSP_USING_I2C0', f'BSP_USING_I2C{port}', 'BSP_USING_GT911']
     config = out / '.config'
-    lines = [line for line in config.read_text().splitlines()
-             if not any(line.startswith((f'# CONFIG_{key} ', f'CONFIG_{key}=')) for key in keys)]
-    config.write_text('\n'.join(lines + [f'CONFIG_{key}=y' for key in keys]) + '\n')
     env = dict(os.environ, RTT_ROOT=str(rtt))
-    subprocess.run(['scons', '--pyconfig-silent'], cwd=out, env=env, check=True)
+    configure(out, env, keys)
     selected = set(config.read_text().splitlines())
     missing = [key for key in keys + ['RT_TOUCH_PIN_IRQ'] if f'CONFIG_{key}=y' not in selected]
     if missing:
@@ -114,6 +126,20 @@ def run_board(rtt, board, qemu, machine, out):
         exercise(out, qemu, machine, expected)
         print(board, 'I2C GT911', name, 'PASS', flush=True)
 
+    # Only the extra QEMU profiles wrap I2C. Keep the stock tests unmodified.
+    rtconfig = out / 'rtconfig.py'
+    options = rtconfig.read_text()
+    wrapped = options + "\nLFLAGS += ' -Wl,--wrap=rt_i2c_transfer'\n"
+    rtconfig.write_text(wrapped)
+    dts.write_text(original)
+    for mode in (0, 2, 3, 4):
+        main.write_text(f'#define GT911_MODE {mode}\n' + (tests / 'touch_native.c').read_text())
+        subprocess.run(['scons', '-j4'], cwd=out, env=env, check=True)
+        exercise(out, qemu, machine, b'ready 5d 100000 100000 i2c0=1', polling=mode == 4)
+        print(board, 'GT911', 'polling fallback' if mode == 4 else f'mode {mode}', 'PASS', flush=True)
+
+    rtconfig.write_text(options)
+    shutil.copyfile(tests / 'touch_native.c', main)
     dts.write_text(original)
     config.write_text(config.read_text().replace('CONFIG_RT_USING_DM=y', '# CONFIG_RT_USING_DM is not set'))
     subprocess.run(['scons', '--pyconfig-silent'], cwd=out, env=env, check=True)
@@ -122,6 +148,31 @@ def run_board(rtt, board, qemu, machine, out):
     subprocess.run(['scons', '-j4'], cwd=out, env=env, check=True)
     exercise(out, qemu, machine, b'ready static')
     print(board, 'GT911 static PASS', flush=True)
+
+    # Enable the generic Goodix driver on the same bus. Request both drivers
+    # so that Kconfig has to enforce single ownership of the panel.
+    keys += ['RT_USING_INPUT', 'RT_INPUT_TOUCHSCREEN', 'RT_INPUT_TOUCHSCREEN_GOODIX',
+             'RT_USING_REGULATOR']
+    # Exercise the touch bridge with and without generic pin IRQ support.
+    if port == 3:
+        keys.append('RT_TOUCH_PIN_IRQ')
+    configure(out, env, keys, disabled=['RT_TOUCH_PIN_IRQ'] if port == 2 else [])
+    selected = set(config.read_text().splitlines())
+    for key in set(keys) | {'RT_TOUCH_PIN_IRQ'}:
+        if (f'CONFIG_{key}=y' in selected) != (key in keys and key != 'BSP_USING_GT911'):
+            raise RuntimeError(f'Unexpected generic input configuration: {key}')
+    for mode in (1, 0, 2, 3, 4):
+        tree = original
+        if mode == 3:
+            tree += f'\n&i2c{port} {{ touchscreen@5d {{ touchscreen-inverted-x; touchscreen-swapped-x-y; }}; }};\n'
+        elif mode == 4:
+            tree += f'\n&i2c{port} {{ touchscreen@5d {{ touchscreen-size-x = <1024>; touchscreen-size-y = <600>; }}; }};\n'
+        dts.write_text(tree)
+        rtconfig.write_text(options if mode == 1 else wrapped)
+        main.write_text(f'#define GT911_MODE {mode}\n' + (tests / 'goodix_native.c').read_text())
+        subprocess.run(['scons', '-j4'], cwd=out, env=env, check=True)
+        exercise(out, qemu, machine, f'ready input {mode}'.encode(), generic=True)
+        print(board, 'Goodix input', 'polling fallback' if mode == 4 else f'mode {mode}', 'PASS', flush=True)
 
 
 if __name__ == '__main__':

@@ -3,6 +3,7 @@
 #include <rthw.h>
 #include "aic_gpio_reg.h"
 #include "board.h"
+#include "gt911_fixture.h"
 
 #define CHECK(expr) do { if (!(expr)) { rt_kprintf("TOUCH FAIL %d %s\n", __LINE__, #expr); return -1; } } while (0)
 
@@ -67,6 +68,7 @@ static int check_interrupts(rt_device_t touch)
     bit = 1U << irq;
     CHECK(touch->flag & RT_DEVICE_FLAG_INT_RX);
     CHECK(panel->config.irq_pin.pin == irq);
+    CHECK(level == (GT911_MODE >= 2));
     CHECK(!(aic_read32(enable) & bit));
     CHECK(!rt_pin_attach_irq(irq, PIN_IRQ_MODE_FALLING, busy, RT_NULL));
     CHECK(rt_device_open(touch, flags) == -RT_EBUSY);
@@ -86,6 +88,7 @@ static int check_interrupts(rt_device_t touch)
          * at unmask. The model holds INT active until the status write. */
         panel->config.irq_level = level || pass == 2;
         CHECK(!rt_device_open(touch, flags));
+        CHECK(pass == 2 || check_trigger(irq));
         CHECK(aic_read32(enable) & bit);
         if (pass == 2)
         {
@@ -200,7 +203,16 @@ int main(void)
     CHECK(!read_event(touch, RT_TOUCH_EVENT_DOWN, 0, 768, 450));
     CHECK(!read_event(touch, RT_TOUCH_EVENT_UP, 0, 768, 450));
     CHECK(!rt_device_close(touch));
-    CHECK(!check_interrupts(touch));
+    if (GT911_MODE == GT911_CONFIG_ERROR)
+    {
+        CHECK(!(touch->flag & RT_DEVICE_FLAG_INT_RX));
+        CHECK(rt_device_open(touch, RT_DEVICE_OFLAG_RDONLY | RT_DEVICE_FLAG_INT_RX) == -RT_EINVAL);
+        CHECK(!touch->ref_count);
+    }
+    else
+    {
+        CHECK(!check_interrupts(touch));
+    }
     rt_kprintf("TOUCH events PASS\n");
     return 0;
 }
